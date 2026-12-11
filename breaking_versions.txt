@@ -1,0 +1,3 @@
+## Lines '<pluginVersion> : <jekaVersion>' mean that plugin versions up to <pluginVersion> don't work with
+## JeKa <jekaVersion> and above. Example (remove the leading '##' to make it effective):
+## 0.11.79-0 : 0.11.90
