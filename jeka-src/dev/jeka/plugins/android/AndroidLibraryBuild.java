@@ -94,6 +94,7 @@ final class AndroidLibraryBuild {
      */
     void generateRClasses(Path generatedSourceDir) {
         List<AarArchive> aars = AarDependencies.aarsOf(project.compilation.resolveDependenciesAsFiles());
+        AarArchive.checkCompileSdk(aars, settings.compileSdk());
         Path androidJar = settings.androidJar();
         Path fingerprintFile = workDir().resolve("resources-fingerprint.txt");
         String fingerprint = resourcesFingerprint(aars, androidJar);
@@ -293,6 +294,8 @@ final class AndroidLibraryBuild {
         String namespace();
 
         int minSdk();
+
+        String compileSdk();
 
         Path androidJar();
 

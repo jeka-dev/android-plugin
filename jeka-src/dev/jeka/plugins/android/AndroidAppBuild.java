@@ -124,6 +124,7 @@ final class AndroidAppBuild {
      */
     void generateResources(Path generatedSourceDir) {
         List<AarArchive> aars = aars();
+        AarArchive.checkCompileSdk(aars, settings.compileSdk());
         Path androidJar = settings.androidJar();
         Path fingerprintFile = workDir().resolve("resources-fingerprint.txt");
         String fingerprint = resourcesFingerprint(aars, androidJar);

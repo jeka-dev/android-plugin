@@ -6,7 +6,7 @@ Builds Android libraries (AAR) and applications (APK, AAB) with [JeKa](https://j
 emulators, from the command line, without Android Studio and without installing the Android SDK.
 
 The plugin is designed for terminals, scripts and AI agents: plain output, clear errors, non-zero exit codes, and
-outputs written to known paths. The roadmap (build types, Compose, previews…) is in
+outputs written to known paths. The roadmap (previews, flavors, tests…) is in
 [#1](https://github.com/jeka-dev/android-plugin/issues/1).
 
 > **Status: phases 1 to 3, libraries and applications, debug and release.** Not released yet.
@@ -103,6 +103,26 @@ warning. R8 writes the mapping file to `jeka-output/android/mapping.txt`.
 Each build type has its options, as `@android.debug.applicationIdSuffix=.debug` to install both side by side:
 `jeka android: --doc` lists them.
 
+### Jetpack Compose
+
+Compose code is compiled by the Compose compiler plugin of Kotlin: add the Kotlin plugin and the Compose libraries.
+
+```properties
+jeka.classpath=dev.jeka:android-plugin:<version> & dev.jeka:kotlin-plugin
+@kotlin=on
+@kotlin.plugin.0=org.jetbrains.kotlin:kotlin-compose-compiler-plugin
+```
+
+```ini
+[compile]
+androidx.activity:activity-compose:1.11.0
+androidx.compose.material3:material3:1.4.0
+androidx.compose.ui:ui-tooling-preview:1.11.4
+```
+
+Kotlin sources go in `src/main/kotlin`. Recent AndroidX libraries need a recent `compileSdk`: the build stops and
+lists the libraries needing more than `@android.compileSdk`, read from their AAR metadata.
+
 ### BuildConfig and generated resources
 
 ```properties
@@ -187,7 +207,7 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.resValues` | | Generated resources of an app, as `string label=Hello; bool flag=true`. |
 | `@android.namespace` | | Package of the `R` class, and of the classes named relatively in the manifest. Required. |
 | `@android.applicationId` | the namespace | Application id of an app. |
-| `@android.compileSdk` | `36` | Version of the SDK platform to compile against, e.g. `36` or `36.1`. |
+| `@android.compileSdk` | `36` | Version of the SDK platform to compile against, e.g. `36`, `36.1` or `37` (found as `android-37.0`). |
 | `@android.minSdk` | `24` | Minimum API level. |
 | `@android.targetSdk` | API level of `compileSdk` | API level an app targets. |
 | `@android.versionCode` | `1` | Version code of an app. |
@@ -239,7 +259,7 @@ dex files; it is signed with jarsigner.
   [phase 5](https://github.com/jeka-dev/android-plugin/issues/6).
 - `android.jar` is on the classpath rather than the boot classpath: Java APIs missing from Android are not reported at
   compile time.
-- No flavors, data binding, Compose, NDK, unit tests with Android stubs, lint: see the
+- No flavors, data binding, NDK, unit tests with Android stubs, lint: see the
   [roadmap](https://github.com/jeka-dev/android-plugin/issues/1).
 
 ## Samples
@@ -250,4 +270,6 @@ From this repository, build the plugin first with `./jeka base: pack`, then:
   `cd samples/library && ../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack`
 - [samples/app](samples/app): an app with an AppCompat activity, resources, assets, `BuildConfig` and a minified
   release build.
+- [samples/compose](samples/compose): an app in Kotlin with Jetpack Compose and Material 3. It needs the Kotlin
+  plugin of the same JeKa version.
   `cd samples/app && ../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack android: run`

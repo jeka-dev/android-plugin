@@ -97,7 +97,14 @@ public final class JkAndroidSdk {
      * @param compileSdk The platform version, as <code>36</code> or <code>36.1</code>.
      */
     public Path getPlatformDir(String compileSdk) {
-        return getRootDir().resolve("platforms").resolve("android-" + compileSdk);
+        Path platforms = getRootDir().resolve("platforms");
+        Path dir = platforms.resolve("android-" + compileSdk);
+        // From API 37, platforms are named with their minor version: 'android-37.0'
+        Path minorDir = platforms.resolve("android-" + compileSdk + ".0");
+        if (!compileSdk.contains(".") && !Files.isDirectory(dir) && Files.isDirectory(minorDir)) {
+            return minorDir;
+        }
+        return dir;
     }
 
     /**
@@ -124,8 +131,15 @@ public final class JkAndroidSdk {
                     + compileSdk + "\", or remove @android.sdkHome to let JeKa download it.");
         }
         checkLicenseAccepted("the Android SDK platform " + compileSdk);
-        downloadPackage("platforms;android-" + compileSdk, "android.jar", getPlatformDir(compileSdk));
-        return androidJar;
+        String packagePath = "platforms;android-" + compileSdk;
+        Path target = getPlatformDir(compileSdk);
+        if (!compileSdk.contains(".") && findArchiveOrNull(packagePath) == null
+                && findArchiveOrNull(packagePath + ".0") != null) {
+            packagePath = packagePath + ".0";
+            target = target.resolveSibling("android-" + compileSdk + ".0");
+        }
+        downloadPackage(packagePath, "android.jar", target);
+        return target.resolve("android.jar");
     }
 
     /**
@@ -224,6 +238,14 @@ public final class JkAndroidSdk {
                     .orElseThrow(() -> new IllegalStateException("No " + fileName + " found in downloaded archive."));
         } catch (java.io.IOException e) {
             throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static Archive findArchiveOrNull(String packagePath) {
+        try {
+            return findArchive(packagePath);
+        } catch (IllegalStateException e) {
+            return null;
         }
     }
 

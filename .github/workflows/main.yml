@@ -23,7 +23,10 @@ jobs:
         cd "$RUNNER_TEMP/jeka"
         echo "JeKa master: $(git rev-parse HEAD)"
         bash bootstrap.sh project: pack
-        echo "JEKA=$RUNNER_TEMP/jeka/core/jeka-output/distrib/bin/jeka" >> "$GITHUB_ENV"
+        JEKA="$RUNNER_TEMP/jeka/core/jeka-output/distrib/bin/jeka"
+        # The samples in Kotlin use the Kotlin plugin of the same JeKa version
+        (cd plugins/plugins.kotlin && $JEKA project: pack maven: publishLocal)
+        echo "JEKA=$JEKA" >> "$GITHUB_ENV"
 
     - name: Test and pack the plugin
       run: |
@@ -37,6 +40,8 @@ jobs:
         (cd samples/library && $JEKA $SDK project: pack)
         (cd samples/app && $JEKA $SDK project: pack android: bundle)
         (cd samples/app && $JEKA $SDK -D@android.buildType=RELEASE project: pack android: bundle)
+        (cd samples/compose && $JEKA $SDK project: pack)
+        (cd samples/compose && $JEKA $SDK -D@android.buildType=RELEASE -D@android.release.minify=true project: pack)
 
     - name: Publish
       if: startsWith(github.ref, 'refs/tags/')
