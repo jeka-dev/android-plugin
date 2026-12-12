@@ -1,0 +1,20 @@
+# Builds and tests on each push and pull request. On a push of a tag, publishes that version on Maven Central.
+
+name: Java Build and Publish
+
+on: [push, pull_request]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - run: git fetch --prune --unshallow --tags
+    - name: Build and publish
+      env:
+        JEKA_CENTRAL_PORTAL_USERNAME: ${{ secrets.CENTRAL_PORTAL_USERNAME }}
+        JEKA_CENTRAL_PORTAL_PASSWORD: ${{ secrets.CENTRAL_PORTAL_PASSWORD }}
+        JEKA_CENTRAL_PORTAL_SIGN_KEY: ${{ secrets.GPG_SECRET_KEY}}
+        JEKA_CENTRAL_PORTAL_SIGN_KEY_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+      run: |
+        ./jeka -cp=dev.jeka:centralportal-plugin base: test pack centralportal: publish --stacktrace

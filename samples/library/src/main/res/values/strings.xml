@@ -1,0 +1,4 @@
+<resources>
+    <string name="greeting">Hello, %1$s!</string>
+    <color name="greeting_text">#FF336699</color>
+</resources>
