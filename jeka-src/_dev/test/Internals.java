@@ -30,10 +30,34 @@ final class Internals {
         return invoke(target.getClass(), target, methodName, args);
     }
 
+    // Overloads with the same number of parameters are told apart by the types of the arguments
+    private static boolean accepts(Class<?>[] types, Object[] args) {
+        for (int i = 0; i < types.length; i++) {
+            if (args[i] != null && !wrap(types[i]).isInstance(args[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Class<?> wrap(Class<?> type) {
+        if (!type.isPrimitive()) {
+            return type;
+        }
+        return switch (type.getName()) {
+            case "int" -> Integer.class;
+            case "boolean" -> Boolean.class;
+            case "long" -> Long.class;
+            case "double" -> Double.class;
+            default -> type;
+        };
+    }
+
     private static Object invoke(Class<?> clazz, Object target, String methodName, Object... args) throws Exception {
         Method method = Arrays.stream(clazz.getDeclaredMethods())
                 .filter(candidate -> candidate.getName().equals(methodName))
                 .filter(candidate -> candidate.getParameterCount() == args.length)
+                .filter(candidate -> accepts(candidate.getParameterTypes(), args))
                 .findFirst()
                 .orElseThrow(() -> new NoSuchMethodException(clazz.getName() + "." + methodName));
         method.setAccessible(true);

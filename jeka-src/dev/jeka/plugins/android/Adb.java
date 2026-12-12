@@ -93,6 +93,21 @@ final class Adb {
         return sb.toString();
     }
 
+    /**
+     * Returns true if the device is online and has finished booting.
+     */
+    boolean isBooted(String serial) {
+        JkProcResult result = process(List.of("-s", serial, "shell", "getprop", "sys.boot_completed")).exec();
+        return result.getExitCode() == 0 && "1".equals(new String(result.getStdout()).trim());
+    }
+
+    /**
+     * Stops an emulator.
+     */
+    void killEmulator(String serial) {
+        run(List.of("-s", serial, "emu", "kill"), "adb emu kill");
+    }
+
     void install(String serial, Path apk) {
         String output = run(List.of("-s", serial, "install", "-r", "-t", apk.toString()), "adb install");
         if (!output.contains("Success")) {

@@ -152,6 +152,9 @@ final class AndroidAppBuild {
         List<String> args = linkArgs(aapt2, aars, androidJar);
         args.addAll(List.of("--java", generatedSourceDir.toString(),
                 "--custom-package", settings.namespace(),
+                // Non-final ids, as the Android Gradle plugin since 8.0: javac doesn't inline them, so R8 sees the
+                // resources used by the code and its resource shrinker keeps them
+                "--non-final-ids",
                 "--emit-ids", stableIds().toString(),
                 "--output-text-symbols", workDir().resolve("R.txt").toString(),
                 "--proguard", aaptRules().toString(),
@@ -175,7 +178,7 @@ final class AndroidAppBuild {
         }
         aapt2.link(args);
 
-        // R classes of the AARs: their own symbols, with the ids of the app
+        // R classes of the AARs: their own symbols, with the ids of the app, non-final as the app one
         Map<String, String> appValues = RClassWriter.readValues(workDir().resolve("R.txt"));
         aarsByPackage.forEach((packageName, packageAars) -> {
             RClassWriter writer = RClassWriter.withValuesOf(appValues);

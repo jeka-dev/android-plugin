@@ -146,6 +146,16 @@ public class AndroidKBean extends KBean {
     @JkDoc("For 'android: input': key to press, as 'BACK', 'HOME', 'ENTER' or a key code.")
     public String key;
 
+    @JkDoc("API level of the system image run by 'android: emulator'.")
+    public int emulatorApi = 36;
+
+    @JkDoc("Kind of system image run by 'android: emulator': 'default' (AOSP), 'google_apis' or " +
+            "'google_apis_playstore'.")
+    public String emulatorImage = "default";
+
+    @JkDoc("Seconds to wait for the emulator to boot.")
+    public int emulatorBootTimeout = 600;
+
     @JkDoc("Number of log lines printed by 'android: logcat'.")
     public int logcatLines = 200;
 
@@ -377,6 +387,31 @@ public class AndroidKBean extends KBean {
             throw new UncheckedIOException(e);
         }
         System.out.println("Screenshot: " + target);
+    }
+
+    @JkDoc("Starts a headless emulator, downloading the emulator and the system image on first use (see " +
+            "emulatorApi and emulatorImage), waits until it has booted, and prints its serial. It keeps running " +
+            "after JeKa exits: stop it with 'android: emulatorStop'.")
+    public void emulator() {
+        JkAndroidSdk sdk = sdk();
+        String serial = new Emulators(sdk, adb()).start(emulatorApi, emulatorImage.trim(), JkAndroidSdk.hostAbi(),
+                emulatorBootTimeout);
+        System.out.println("Emulator ready: " + serial);
+    }
+
+    @JkDoc("Stops the emulator: the one of @android.device, or the only one running.")
+    public void emulatorStop() {
+        Adb adb = adb();
+        String serial = JkUtilsString.isBlank(device) ? adb.devices().stream()
+                .map(Adb.Device::serial)
+                .filter(candidate -> candidate.startsWith("emulator-"))
+                .reduce((first, second) -> {
+                    throw new IllegalStateException("Several emulators are running: choose one with "
+                            + "'-D@android.device=<serial>'.");
+                })
+                .orElseThrow(() -> new IllegalStateException("No emulator running.")) : device.trim();
+        adb.killEmulator(serial);
+        System.out.println("Emulator stopped: " + serial);
     }
 
     @JkDoc("Saves the hierarchy of the views on the screen as XML in jeka-output/android/ui-dumps, prints its " +

@@ -25,7 +25,7 @@ final class AndroidLibraryBuild {
     static final String R_SOURCES_DIR_NAME = "android-r";
 
     // Changed when the plugin generates different files from the same inputs, so that they are generated again
-    static final String OUTPUT_FORMAT = "2";
+    static final String OUTPUT_FORMAT = "3";
 
     private static final String AAR_METADATA = """
             aarFormatVersion=1.0

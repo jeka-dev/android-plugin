@@ -132,7 +132,7 @@ class AppBuildTest {
     }
 
     @Test
-    void rClassWriter_withAppValues_writesFinalFieldsWithTheAppIds() throws Exception {
+    void rClassWriter_withAppValues_writesNonFinalFieldsWithTheAppIds() throws Exception {
         Path appRTxt = tempDir.resolve("app-R.txt");
         Files.writeString(appRTxt, """
                 int string app_name 0x7f0e0001
@@ -154,8 +154,8 @@ class AppBuildTest {
         Path rJava = (Path) Internals.invoke(writer, "write", tempDir.resolve("src"), "com.example.lib");
 
         String source = Files.readString(rJava);
-        assertTrue(source.contains("public static final int lib_title = 0x7f0e0002;"), source);
-        assertTrue(source.contains("public static final int[] LibView = { 0x7f040001, 0x7f040002};"), source);
+        assertTrue(source.contains("public static int lib_title = 0x7f0e0002;"), source);
+        assertTrue(source.contains("public static int[] LibView = { 0x7f040001, 0x7f040002};"), source);
         assertFalse(source.contains("app_name"), source);
     }
 
