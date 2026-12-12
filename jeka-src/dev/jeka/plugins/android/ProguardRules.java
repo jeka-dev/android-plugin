@@ -64,6 +64,10 @@ final class ProguardRules {
 
             -dontwarn android.support.**
             -dontwarn org.jetbrains.annotations.**
+
+            # Provided by the devices, as android.*: referenced by androidx.window, used by Compose and Material 3
+            -dontwarn androidx.window.extensions.**
+            -dontwarn androidx.window.sidecar.**
             """;
 
     private static final String R8_RULES_DIR = "META-INF/com.android.tools/r8/";
