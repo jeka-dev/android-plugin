@@ -74,6 +74,11 @@ final class AndroidLibraryBuild {
         return workDir().resolve("AndroidManifest.xml");
     }
 
+    // Resources generated from @android.resValues
+    private Path generatedResDir() {
+        return workDir().resolve("generated-res");
+    }
+
     Path rTxt() {
         return workDir().resolve("R.txt");
     }
@@ -117,6 +122,14 @@ final class AndroidLibraryBuild {
         if (hasRes) {
             aapt2.compileDir(resDir(), compiledRes);
         }
+        // Resources generated from @android.resValues, packed in the AAR with the others
+        Path compiledGeneratedRes = workDir().resolve("compiled-generated-res.zip");
+        JkUtilsPath.deleteIfExists(compiledGeneratedRes);
+        BuildConfigs.writeResValues(generatedResDir(), settings.resValues());
+        boolean hasGeneratedRes = hasFiles(generatedResDir());
+        if (hasGeneratedRes) {
+            aapt2.compileDir(generatedResDir(), compiledGeneratedRes);
+        }
 
         // Symbols of the library only: references to other libraries are not checked by --merge-only
         List<String> linkArgs = new ArrayList<>(List.of("--static-lib", "--merge-only",
@@ -126,14 +139,32 @@ final class AndroidLibraryBuild {
                 "--java", generatedSourceDir.toString(),
                 "--output-text-symbols", rTxt().toString(),
                 "-o", workDir().resolve("resources.ap_").toString()));
+        List<Path> compiledResources = new ArrayList<>();
         if (hasRes) {
-            linkArgs.addAll(List.of("-R", compiledRes.toString()));
+            compiledResources.add(compiledRes);
         }
+        if (hasGeneratedRes) {
+            compiledResources.add(compiledGeneratedRes);
+        }
+        compiledResources.forEach(compiled -> linkArgs.addAll(List.of("-R", compiled.toString())));
         aapt2.link(linkArgs);
 
         // Checks that the references to resources of the dependencies resolve
         if (hasRes) {
-            verifyResources(aapt2, androidJar, aars, compiledRes);
+            verifyResources(aapt2, androidJar, aars, compiledResources);
+        }
+
+        // Transitive R class: R.txt, packed in the AAR, and the R class declare the resources of the dependencies too,
+        // so that the R class of this library generated in the app declares them as well
+        if (settings.transitiveRClass()) {
+            writeTransitiveSymbols(rTxt(), aars.stream()
+                    .filter(aar -> !settings.namespace().equals(aar.packageName()))
+                    .map(AarArchive::rTxt)
+                    .filter(Files::isRegularFile)
+                    .toList());
+            RClassWriter writer = new RClassWriter();
+            writer.addSymbols(rTxt());
+            writer.write(generatedSourceDir, settings.namespace());
         }
 
         // R classes of the AAR dependencies, to compile against
@@ -150,7 +181,28 @@ final class AndroidLibraryBuild {
         writeQuietly(fingerprintFile, fingerprint);
     }
 
-    private void verifyResources(Aapt2 aapt2, Path androidJar, List<AarArchive> aars, Path compiledRes) {
+    // Appends the symbols of the dependencies to the R.txt file, each symbol once
+    static void writeTransitiveSymbols(Path rTxt, List<Path> dependencyRTxts) {
+        Map<String, String> lines = new LinkedHashMap<>();
+        List<Path> files = new ArrayList<>();
+        files.add(rTxt);
+        files.addAll(dependencyRTxts);
+        try {
+            for (Path file : files) {
+                for (String line : Files.readAllLines(file)) {
+                    String[] parts = line.trim().split(" ", 4);
+                    if (parts.length == 4) {
+                        lines.putIfAbsent(parts[1] + " " + parts[2], line.trim());
+                    }
+                }
+            }
+            Files.write(rTxt, lines.values());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private void verifyResources(Aapt2 aapt2, Path androidJar, List<AarArchive> aars, List<Path> compiledResources) {
         List<String> args = new ArrayList<>(List.of("--static-lib",
                 "-I", androidJar.toString(),
                 "--manifest", processedManifest().toString(),
@@ -161,7 +213,7 @@ final class AndroidLibraryBuild {
                 args.addAll(List.of("-R", aar.compiledResources(aapt2).toString()));
             }
         }
-        args.addAll(List.of("-R", compiledRes.toString()));
+        compiledResources.forEach(compiled -> args.addAll(List.of("-R", compiled.toString())));
         aapt2.link(args);
         JkUtilsPath.deleteIfExists(workDir().resolve("resources-verify.ap_"));
     }
@@ -171,6 +223,8 @@ final class AndroidLibraryBuild {
         sb.append("format=").append(AndroidLibraryBuild.OUTPUT_FORMAT).append('\n');
         sb.append("namespace=").append(settings.namespace()).append('\n');
         sb.append("minSdk=").append(settings.minSdk()).append('\n');
+        sb.append("transitiveRClass=").append(settings.transitiveRClass()).append('\n');
+        settings.resValues().forEach(value -> sb.append("resValue=").append(value).append('\n'));
         sb.append("android.jar=").append(androidJar).append('\n');
         sb.append("aapt2=").append(settings.aapt2().getVersion()).append('\n');
         sb.append("manifest=").append(Files.isRegularFile(sourceManifest())
@@ -198,6 +252,10 @@ final class AndroidLibraryBuild {
             Zips.putBytes(zip, "META-INF/com/android/build/gradle/aar-metadata.properties",
                     AAR_METADATA.getBytes(StandardCharsets.UTF_8), true);
             Zips.putDir(zip, "res", resDir());
+            Path generatedValues = generatedResDir().resolve("values/generated.xml");
+            if (Files.isRegularFile(generatedValues)) {
+                Zips.putFile(zip, "res/values/jeka-res-values.xml", generatedValues);
+            }
             Zips.putDir(zip, "assets", assetsDir());
             // Native libraries of the library, built with the NDK
             Map<String, List<Path>> nativeLibs = new NativeBuild(project.getBaseDir(), workDir())
@@ -310,6 +368,21 @@ final class AndroidLibraryBuild {
         Path androidJar();
 
         Aapt2 aapt2();
+
+        /**
+         * Whether the R class of the module also declares the resources of its dependencies, as with
+         * 'android.nonTransitiveRClass=false' in Gradle.
+         */
+        default boolean transitiveRClass() {
+            return false;
+        }
+
+        /**
+         * Resources generated from @android.resValues, as 'string app_name=My app'.
+         */
+        default List<BuildConfigs.Field> resValues() {
+            return List.of();
+        }
     }
 
 }

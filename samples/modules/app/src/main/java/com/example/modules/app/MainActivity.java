@@ -13,6 +13,6 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        Log.i("Modules", Greetings.greeting(this));
+        Log.i("Modules", Greetings.greeting(this).text());
     }
 }

@@ -119,13 +119,17 @@ public class AndroidKBean extends KBean {
     @JkDoc("Custom fields of the BuildConfig class, as 'String API_URL=\"https://example.com\"; int RETRIES=3'.")
     public String buildConfigFields;
 
-    @JkDoc("Resources generated for an app, as 'string app_label=Hello; bool feature_enabled=true'. " +
-            "The resources of src/main/res override them.")
+    @JkDoc("Generated resources, as 'string app_label=Hello; bool feature_enabled=true'. In an app, the " +
+            "resources of src/main/res override them; a library packs them in its AAR.")
     public String resValues;
 
     @JkDoc("Generates a View Binding class for each layout, as ActivityMainBinding for activity_main.xml, in " +
             "the 'databinding' sub-package of the namespace. Adds androidx.databinding:viewbinding.")
     public boolean viewBinding;
+
+    @JkDoc("Makes the R class of a library declare the resources of its dependencies too, as with " +
+            "'android.nonTransitiveRClass=false' in Gradle. By default, it declares its own resources only.")
+    public boolean transitiveRClass;
 
     @JkDoc("Version of androidx.databinding:viewbinding, used with viewBinding.")
     public String viewBindingVersion = ViewBindings.DEFAULT_VERSION;
@@ -285,6 +289,7 @@ public class AndroidKBean extends KBean {
         project.dependencyResolver.parameters.addResolveResultCustomizer(AarDependencies::withAarsExtracted);
         project.dependencyResolver.parameters.addResolveResultCustomizer(KotlinStdlibAlignment::align);
         KotlinPlatforms.preferAndroid(project.dependencyResolver.parameters);
+        AarPreference.apply(project.dependencyResolver.parameters);
 
         // Compiles against android.jar, provided by the device at runtime
         project.compilation.dependencies.modify(deps -> deps.andFiles(androidJar()));
@@ -902,6 +907,11 @@ public class AndroidKBean extends KBean {
     }
 
     private class Settings implements AndroidAppBuild.AppSettings {
+
+        @Override
+        public boolean transitiveRClass() {
+            return transitiveRClass;
+        }
 
         @Override
         public String namespace() {

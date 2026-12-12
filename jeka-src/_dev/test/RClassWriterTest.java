@@ -51,4 +51,17 @@ class RClassWriterTest {
         assertThrows(IllegalArgumentException.class, () -> Internals.invoke(writer, "addSymbol", "int color"));
     }
 
+    @Test
+    void transitiveSymbols_addTheSymbolsOfTheDependencies_once() throws Exception {
+        Path rTxt = tempDir.resolve("R.txt");
+        Files.writeString(rTxt, "int string own 0x7f010001\nint string shared 0x7f010002\n");
+        Path dependency = tempDir.resolve("dep-R.txt");
+        Files.writeString(dependency, "int string shared 0x7f020001\nint string dep 0x7f020002\n"
+                + "int[] styleable View { 0x7f030001 }\nint styleable View_color 0\n");
+        Internals.invokeStatic("AndroidLibraryBuild", "writeTransitiveSymbols", rTxt, java.util.List.of(dependency));
+        assertEquals(java.util.List.of("int string own 0x7f010001", "int string shared 0x7f010002",
+                "int string dep 0x7f020002", "int[] styleable View { 0x7f030001 }", "int styleable View_color 0"),
+                Files.readAllLines(rTxt));
+    }
+
 }

@@ -1,7 +1,7 @@
 /jeka-output
 /.jeka-work
-/samples/*/jeka-output/
-/samples/*/.jeka-work/
+/samples/**/jeka-output/
+/samples/**/.jeka-work/
 .idea/
 *.iml
 .DS_Store
