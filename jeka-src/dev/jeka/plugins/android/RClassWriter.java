@@ -12,24 +12,62 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Writes the source of an <code>R</code> class, with non-final fields, from symbol files (<i>R.txt</i>).
+ * Writes the source of an <code>R</code> class from symbol files (<i>R.txt</i>).
  * <p>
- * The values don't matter: these classes are used to compile against, and are not packaged.
+ * In a library, the fields are not final and their values don't matter: these classes are used to compile against,
+ * and are not packaged. In an app, the fields are final and take the values of the app's symbols.
  */
 final class RClassWriter {
 
     // resource type -> field name -> declaration
     private final Map<String, Map<String, String>> fields = new LinkedHashMap<>();
 
+    private final boolean finalFields;
+
+    // "<type> <name>" -> value, replacing the values of the added symbols
+    private final Map<String, String> values;
+
+    RClassWriter() {
+        this(false, Map.of());
+    }
+
+    private RClassWriter(boolean finalFields, Map<String, String> values) {
+        this.finalFields = finalFields;
+        this.values = values;
+    }
+
+    /**
+     * Returns a writer of final fields, whose values are the ones of the specified symbols.
+     */
+    static RClassWriter withValuesOf(Map<String, String> values) {
+        return new RClassWriter(true, values);
+    }
+
+    /**
+     * Reads the values of the specified symbol file, keyed by "&lt;type&gt; &lt;name&gt;".
+     */
+    static Map<String, String> readValues(Path rTxt) {
+        Map<String, String> result = new LinkedHashMap<>();
+        for (String line : readLines(rTxt)) {
+            String[] parts = line.trim().split(" ", 4);
+            if (parts.length == 4) {
+                result.putIfAbsent(parts[1] + " " + parts[2], parts[3].trim());
+            }
+        }
+        return result;
+    }
+
     void addSymbols(Path rTxt) {
-        List<String> lines;
+        for (String line : readLines(rTxt)) {
+            addSymbol(line.trim());
+        }
+    }
+
+    private static List<String> readLines(Path rTxt) {
         try {
-            lines = Files.readAllLines(rTxt);
+            return Files.readAllLines(rTxt);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
-        }
-        for (String line : lines) {
-            addSymbol(line.trim());
         }
     }
 
@@ -45,8 +83,8 @@ final class RClassWriter {
         String javaType = parts[0];
         String resType = parts[1];
         String name = parts[2];
-        String value = parts[3].trim();
-        String declaration = "public static " + javaType + " " + name + " = "
+        String value = values.getOrDefault(resType + " " + name, parts[3].trim());
+        String declaration = "public static " + (finalFields ? "final " : "") + javaType + " " + name + " = "
                 + ("int[]".equals(javaType) ? value.replace(" }", "}").replace(",}", "}") : value) + ";";
         fields.computeIfAbsent(resType, k -> new LinkedHashMap<>()).putIfAbsent(name, declaration);
     }

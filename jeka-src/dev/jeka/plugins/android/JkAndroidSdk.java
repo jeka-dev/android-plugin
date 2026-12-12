@@ -5,6 +5,7 @@ import dev.jeka.core.api.file.JkPathFile;
 import dev.jeka.core.api.system.JkLocator;
 import dev.jeka.core.api.system.JkLog;
 import dev.jeka.core.api.utils.JkUtilsPath;
+import dev.jeka.core.api.utils.JkUtilsSystem;
 import dev.jeka.core.api.utils.JkUtilsZip;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -122,28 +123,60 @@ public final class JkAndroidSdk {
                     + ": " + androidJar + " is missing. Install it with: sdkmanager \"platforms;android-"
                     + compileSdk + "\", or remove @android.sdkHome to let JeKa download it.");
         }
+        checkLicenseAccepted("the Android SDK platform " + compileSdk);
+        downloadPackage("platforms;android-" + compileSdk, "android.jar", getPlatformDir(compileSdk));
+        return androidJar;
+    }
+
+    /**
+     * Returns the directory of the platform tools (adb). It may not exist yet.
+     */
+    public Path getPlatformToolsDir() {
+        return getRootDir().resolve("platform-tools");
+    }
+
+    /**
+     * Returns the adb executable, downloading the platform tools first if needed.
+     *
+     * @throws IllegalStateException if adb is missing from a local SDK, or if the license is not accepted.
+     */
+    public Path getAdb() {
+        String fileName = JkUtilsSystem.IS_WINDOWS ? "adb.exe" : "adb";
+        Path adb = getPlatformToolsDir().resolve(fileName);
+        if (Files.isRegularFile(adb)) {
+            return adb;
+        }
+        if (isLocal()) {
+            throw new IllegalStateException("adb is not installed in " + sdkHome + ": " + adb + " is missing. "
+                    + "Install it with: sdkmanager \"platform-tools\", or remove @android.sdkHome to let JeKa "
+                    + "download it.");
+        }
+        checkLicenseAccepted("the Android SDK platform tools (adb)");
+        downloadPackage("platform-tools", fileName, getPlatformToolsDir());
+        return adb;
+    }
+
+    private void checkLicenseAccepted(String what) {
         if (!licenseAccepted) {
-            throw new IllegalStateException("Downloading the Android SDK platform " + compileSdk + " requires "
+            throw new IllegalStateException("Downloading " + what + " requires "
                     + "accepting the Android Software Development Kit License Agreement (" + LICENSE_URL + ").\n"
                     + "Read it, then add '@android.acceptLicense=true' to jeka.properties, or pass "
                     + "'-D@android.acceptLicense=true' on the command line.\n"
                     + "Alternatively, set '@android.sdkHome' to a local Android SDK.");
         }
-        downloadPlatform(compileSdk);
-        return androidJar;
     }
 
-    private void downloadPlatform(String compileSdk) {
-        String packagePath = "platforms;android-" + compileSdk;
-        JkLog.startTask("download-android-platform");
+    // Downloads a package of the SDK repository, and moves its directory containing markerFile to target
+    private void downloadPackage(String packagePath, String markerFile, Path target) {
+        JkLog.startTask("download-android-sdk-package");
         try {
             Archive archive = findArchive(packagePath);
             JkLog.info("Downloading %s (%s MB) from %s", packagePath, archive.size / (1024 * 1024),
                     REPOSITORY_URL + archive.url);
             Path cacheDir = getCacheDir();
             JkUtilsPath.createDirectories(cacheDir);
-            Path zip = Files.createTempFile(cacheDir, "platform-", ".zip");
-            Path extractDir = Files.createTempDirectory(cacheDir, "platform-");
+            Path zip = Files.createTempFile(cacheDir, "package-", ".zip");
+            Path extractDir = Files.createTempDirectory(cacheDir, "package-");
             try {
                 JkHttpRequest.of(REPOSITORY_URL + archive.url).downloadFile(zip);
                 String sha1 = JkPathFile.of(zip).getChecksum("SHA-1");
@@ -152,15 +185,17 @@ public final class JkAndroidSdk {
                             + ": expected SHA-1 " + archive.sha1 + " but got " + sha1);
                 }
                 JkUtilsZip.unzip(zip, extractDir);
-                Path platformContent = findDirContaining(extractDir, "android.jar");
-                Path target = getPlatformDir(compileSdk);
+                Path content = findDirContaining(extractDir, markerFile);
+                if (!JkUtilsSystem.IS_WINDOWS) {
+                    setExecutable(content);
+                }
                 JkUtilsPath.createDirectories(target.getParent());
                 try {
-                    Files.move(platformContent, target, StandardCopyOption.ATOMIC_MOVE);
+                    Files.move(content, target, StandardCopyOption.ATOMIC_MOVE);
                 } catch (java.nio.file.FileAlreadyExistsException e) {
                     // Installed concurrently by another process
                 }
-                JkLog.info("Android platform %s installed in %s", compileSdk, target);
+                JkLog.info("%s installed in %s", packagePath, target);
             } finally {
                 JkUtilsPath.deleteIfExists(zip);
                 if (Files.exists(extractDir)) {
@@ -171,6 +206,14 @@ public final class JkAndroidSdk {
             throw new java.io.UncheckedIOException(e);
         } finally {
             JkLog.endTask();
+        }
+    }
+
+    // Zip extraction loses the permissions: the tools at the root of a package are made executable
+    private static void setExecutable(Path dir) throws java.io.IOException {
+        try (Stream<Path> files = Files.list(dir)) {
+            files.filter(Files::isRegularFile)
+                    .forEach(file -> JkPathFile.of(file).setPosixExecPermissions(true, true, true));
         }
     }
 
@@ -218,7 +261,10 @@ public final class JkAndroidSdk {
                 continue;
             }
             String channel = attributeOfFirst(remotePackage, "channelRef", "ref");
-            int revision = intOrZero(textOfFirst(remotePackage, "major"));
+            Element revisionElement = (Element) remotePackage.getElementsByTagName("revision").item(0);
+            long revision = revisionElement == null ? 0 : intOrZero(textOfFirst(revisionElement, "major")) * 1_000_000L
+                    + intOrZero(textOfFirst(revisionElement, "minor")) * 1_000L
+                    + intOrZero(textOfFirst(revisionElement, "micro"));
             NodeList archives = remotePackage.getElementsByTagName("archive");
             for (int j = 0; j < archives.getLength(); j++) {
                 Element archive = (Element) archives.item(j);
@@ -237,10 +283,11 @@ public final class JkAndroidSdk {
         }
         return candidates.stream()
                 .max(Comparator.comparing((Archive archive) -> archive.stable)
-                        .thenComparingInt(archive -> archive.revision))
+                        .thenComparingLong(archive -> archive.revision))
                 .orElseThrow(() -> new IllegalStateException("Package '" + packagePath
                         + "' not found in the Android SDK repository (" + REPOSITORY_URL + REPOSITORY_INDEX
-                        + "). Check the value of @android.compileSdk."));
+                        + ")." + (packagePath.startsWith("platforms;") ? " Check the value of @android.compileSdk."
+                        : "")));
     }
 
     private static String currentHostOs() {
@@ -272,7 +319,7 @@ public final class JkAndroidSdk {
         }
     }
 
-    record Archive(String url, String sha1, long size, boolean stable, int revision) {
+    record Archive(String url, String sha1, long size, boolean stable, long revision) {
     }
 
 }

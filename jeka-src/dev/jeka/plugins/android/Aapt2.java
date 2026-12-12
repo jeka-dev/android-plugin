@@ -4,8 +4,6 @@ import dev.jeka.core.api.depmanagement.JkCoordinateFileProxy;
 import dev.jeka.core.api.depmanagement.JkRepoSet;
 import dev.jeka.core.api.file.JkPathFile;
 import dev.jeka.core.api.system.JkLocator;
-import dev.jeka.core.api.system.JkLog;
-import dev.jeka.core.api.system.JkProcResult;
 import dev.jeka.core.api.system.JkProcess;
 import dev.jeka.core.api.utils.JkUtilsPath;
 import dev.jeka.core.api.utils.JkUtilsSystem;
@@ -125,29 +123,7 @@ final class Aapt2 {
     }
 
     private void run(List<String> args) {
-        JkProcess process = JkProcess.of(executable(), args.toArray(new String[0]))
-                .setFailOnError(false)
-                .setLogCommand(JkLog.isVerbose())
-                .setCollectStdout(true)
-                .setCollectStderr(true);
-        JkProcResult result = process.exec();
-        String stdout = new String(result.getStdout()).trim();
-        String stderr = new String(result.getStderr()).trim();
-        if (result.getExitCode() != 0) {
-            throw new IllegalStateException("aapt2 " + args.get(0) + " failed (exit code " + result.getExitCode()
-                    + "):\n" + join(stdout, stderr));
-        }
-        String output = join(stdout, stderr);
-        if (!output.isEmpty()) {
-            JkLog.verbose(output);
-        }
-    }
-
-    private static String join(String first, String second) {
-        if (first.isEmpty()) {
-            return second;
-        }
-        return second.isEmpty() ? first : first + "\n" + second;
+        Tools.run(JkProcess.of(executable(), args.toArray(new String[0])), "aapt2 " + args.get(0));
     }
 
 }

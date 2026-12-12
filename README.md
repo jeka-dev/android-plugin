@@ -2,31 +2,87 @@
 
 # Android plugin for JeKa
 
-Builds Android libraries (AAR) with [JeKa](https://jeka.dev), from the command line, without Android Studio and
-without installing the Android SDK.
+Builds Android libraries (AAR) and applications (APK, AAB) with [JeKa](https://jeka.dev), and drives devices and
+emulators, from the command line, without Android Studio and without installing the Android SDK.
 
 The plugin is designed for terminals, scripts and AI agents: plain output, clear errors, non-zero exit codes, and
-outputs written to known paths. The roadmap (applications, device commands, previews…) is in
+outputs written to known paths. The roadmap (build types, Compose, previews…) is in
 [#1](https://github.com/jeka-dev/android-plugin/issues/1).
 
-> **Status: phase 1, Android libraries only.** Not released yet.
+> **Status: phases 1 and 2, libraries and debug applications.** Not released yet.
 > It needs JeKa 0.11.80 or greater (not released yet): with older versions, the AAR dependencies declared without
-> `<type>aar</type>` are not found, and the AAR can't be published.
+> `<type>aar</type>` are not found or found in two versions, and the AAR can't be published.
 
 ## Features
 
 - Compiles Java and Kotlin sources against the `android.jar` of the chosen Android SDK platform.
 - Resolves AAR dependencies (AndroidX, Material…) from Google's Maven repository and Maven Central.
-- Compiles resources with aapt2, and generates the `R` classes of the library and of its AAR dependencies.
-- Checks that the resources reference existing resources of the library and of its dependencies.
-- Creates the AAR: `classes.jar`, `res/`, `assets/`, `AndroidManifest.xml`, `R.txt`, consumer ProGuard rules.
-- Publishes it to Maven repositories, with `<packaging>aar</packaging>`.
-- Downloads what it needs on first use, and caches it in the JeKa cache: the SDK platform from Google's SDK repository
-  (checksum verified), aapt2 for the current OS from Google's Maven repository.
+- Compiles resources with aapt2, and generates the `R` classes of the module and of its AAR dependencies.
+- **Libraries**: checks the resource references, creates the AAR (`classes.jar`, `res/`, `assets/`,
+  `AndroidManifest.xml`, `R.txt`, consumer ProGuard rules), and publishes it with `<packaging>aar</packaging>`.
+- **Applications**: merges the manifests of the app and of its AAR dependencies, links the resources, converts the
+  classes to dex with D8, and creates the APK, aligned and signed with the debug key. Creates the Android App Bundle
+  (AAB) with bundletool.
+- **Devices**: lists them, installs, starts, stops and uninstalls the app, prints its logs, takes screenshots.
+- Downloads what it needs on first use, and caches it in the JeKa cache: the SDK platform and the platform tools
+  (adb) from Google's SDK repository (checksum verified); aapt2, D8, the manifest merger, apksig and bundletool from
+  Google's Maven repository.
+- Fast rebuilds: each dependency is dexed once and cached; resources and the APK are rebuilt only when their inputs
+  change.
 
-## How to use
+## Applications
 
-Add the plugin and configure it in `jeka.properties`:
+`jeka.properties`:
+
+```properties
+jeka.classpath=dev.jeka:android-plugin:<version>
+
+@project=on
+@project.moduleId=com.example:hello
+@project.version=1.0.0
+@project.javaVersion=17
+
+@android=on
+@android.type=APP
+@android.namespace=com.example.hello
+@android.compileSdk=36
+@android.minSdk=24
+
+# Accepts the Android SDK license, to let the plugin download the SDK platform and adb: read it first.
+@android.acceptLicense=true
+```
+
+`jeka.project.deps`:
+
+```ini
+[compile]
+androidx.appcompat:appcompat:1.7.0
+```
+
+The manifest (`src/main/AndroidManifest.xml`) declares the activities; class names may be relative to the namespace
+(`.MainActivity`). The plugin sets the package, the SDK versions and the version code and name.
+
+```shell
+jeka project: pack                  # creates jeka-output/<moduleId>.apk, signed with the debug key
+jeka android: bundle                # creates jeka-output/<moduleId>.aab
+jeka android: devices               # lists the devices and emulators: serial, state, model
+jeka project: pack android: run     # builds, installs and starts the app
+jeka android: install               # installs the APK
+jeka android: logcat                # prints the last log lines of the app
+jeka android: screenshot            # saves a screenshot in jeka-output/android/screenshots/ and prints its path
+jeka android: stop                  # stops the app
+jeka android: uninstall             # uninstalls the app
+```
+
+With several devices connected, pass the serial of one: `-D@android.device=emulator-5554`.
+
+The APK is signed with the debug key of the Android SDK tools (`~/.android/debug.keystore`) if it exists, so that
+the app can replace one built by Android Studio; otherwise with a debug key generated in the JeKa cache.
+Release builds come with [phase 3](https://github.com/jeka-dev/android-plugin/issues/4).
+
+## Libraries
+
+`jeka.properties`:
 
 ```properties
 jeka.classpath=dev.jeka:android-plugin:<version>
@@ -40,42 +96,32 @@ jeka.classpath=dev.jeka:android-plugin:<version>
 @android.namespace=com.example.greeting
 @android.compileSdk=36
 @android.minSdk=24
-
-# Accepts the Android SDK license, to let the plugin download the SDK platform: read it first.
 @android.acceptLicense=true
 ```
-
-Declare the dependencies in `jeka.project.deps`, as for any JeKa project:
-
-```ini
-[compile]
-androidx.appcompat:appcompat:1.7.0
-```
-
-Put the sources in the usual Android layout:
-
-```
-src/main/AndroidManifest.xml   # optional for a library: package and uses-sdk are set by the plugin
-src/main/java/                 # Java sources (src/main/kotlin with the Kotlin plugin)
-src/main/res/                  # Android resources
-src/main/assets/               # assets, optional
-consumer-rules.pro             # ProGuard rules for the consumers of the library, optional
-```
-
-Then:
 
 ```shell
 jeka project: pack          # creates jeka-output/<moduleId>.aar
 jeka maven: publishLocal    # publishes the AAR to the local JeKa repository
-jeka android: info          # prints the SDK, the tools and the output paths
-jeka android: --doc         # lists the options
 ```
+
+## Layout
+
+```
+src/main/AndroidManifest.xml   # required for an app, optional for a library
+src/main/java/                 # Java sources (src/main/kotlin with the Kotlin plugin)
+src/main/res/                  # Android resources
+src/main/assets/               # assets, optional
+consumer-rules.pro             # libraries: ProGuard rules for their consumers, optional
+```
+
+`jeka android: info` prints the SDK, the tools and the output paths; `jeka android: --doc` lists the options and
+commands.
 
 ### Android SDK license
 
-The SDK platform (`android.jar`) is licensed under the
+The SDK platform (`android.jar`) and the platform tools (`adb`) are licensed under the
 [Android Software Development Kit License Agreement](https://developer.android.com/studio/terms). The plugin
-downloads it only if you set `@android.acceptLicense=true`; otherwise the build stops and says so.
+downloads them only if you set `@android.acceptLicense=true`; otherwise the build stops and says so.
 
 To use an installed Android SDK instead, set its location; nothing is downloaded from the SDK repository then:
 
@@ -98,13 +144,23 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 
 | Property | Default | Description |
 |---|---|---|
-| `@android.namespace` | | Package of the generated `R` class and of the manifest. Required. |
+| `@android.type` | `LIBRARY` | `LIBRARY` or `APP`. |
+| `@android.namespace` | | Package of the `R` class, and of the classes named relatively in the manifest. Required. |
+| `@android.applicationId` | the namespace | Application id of an app. |
 | `@android.compileSdk` | `36` | Version of the SDK platform to compile against, e.g. `36` or `36.1`. |
-| `@android.minSdk` | `24` | Minimum API level, written in the manifest. |
-| `@android.acceptLicense` | `false` | Accepts the Android SDK license, to download the SDK platform. |
-| `@android.sdkHome` | | Local Android SDK to use instead of downloading the SDK platform. |
+| `@android.minSdk` | `24` | Minimum API level. |
+| `@android.targetSdk` | API level of `compileSdk` | API level an app targets. |
+| `@android.versionCode` | `1` | Version code of an app. |
+| `@android.versionName` | the project version | Version name of an app. |
+| `@android.acceptLicense` | `false` | Accepts the Android SDK license, to download the SDK platform and adb. |
+| `@android.sdkHome` | | Local Android SDK to use instead of downloading from the SDK repository. |
+| `@android.device` | the only one connected | Serial of the device used by the device commands. |
+| `@android.logcatLines` | `200` | Number of lines printed by `android: logcat`. |
 | `@android.aapt2Version` | `9.5.3-16666295` | Version of `com.android.tools.build:aapt2`. |
-| `@android.type` | `LIBRARY` | `LIBRARY`, or `APP` (not supported yet). |
+| `@android.r8Version` | `9.5.36` | Version of `com.android.tools:r8` (D8). |
+| `@android.manifestMergerVersion` | `32.5.3` | Version of `com.android.tools.build:manifest-merger`. |
+| `@android.apksigVersion` | `9.5.3` | Version of `com.android.tools.build:apksig`. |
+| `@android.bundletoolVersion` | `1.18.3` | Version of `com.android.tools.build:bundletool`. |
 
 ## How it works
 
@@ -112,28 +168,40 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 
 1. Adds Google's Maven repository (`https://dl.google.com/android/maven2/`).
 2. Replaces each `.aar` of the classpaths by the jars it contains, extracted in `~/.jeka/cache/android/aars`.
-3. Adds `android.jar` to the compile classpath.
-4. Before compilation, writes the manifest (`package` from the namespace, `uses-sdk` from `minSdk`), compiles the
-   resources with `aapt2 compile`, generates the library `R` class with `aapt2 link --static-lib --merge-only`
-   (non-final ids, as consumers renumber them), checks the resource references against the AAR dependencies,
-   and generates the `R` classes of the AAR dependencies from their `R.txt`. Skipped when the inputs are unchanged.
-5. Creates the AAR as the main artifact. The `R` classes are left out of `classes.jar`: the consumers generate them.
+   Drops `kotlin-stdlib-jdk7` and `-jdk8` older than 1.8 when `kotlin-stdlib` 1.8+ is there, as it contains them
+   (Gradle does it with the constraints of its module metadata).
+3. Adds `android.jar` to the compile classpath, not to the runtime one.
+4. Before compilation, processes the manifest and the resources, and generates the `R` classes. Skipped when the
+   inputs are unchanged.
+   - Library: `aapt2 link --static-lib --merge-only` gives the library `R` class (non-final ids, as consumers
+     renumber them); the resource references are checked against the AAR dependencies; the `R` classes of the
+     dependencies come from their `R.txt`.
+   - App: the manifest merger merges the manifests of the app and of its AARs; `aapt2 link` links all the resources
+     and gives the app `R` class; the `R` class of each AAR holds the symbols of its `R.txt`, with the ids of the app.
+5. Creates the main artifact:
+   - Library: the AAR. The `R` classes are left out of `classes.jar`: the consumers generate them.
+   - App: D8 dexes each dependency once (cached in `~/.jeka/cache/android/dex`), merges them once (for
+     `minSdk` 21+), and dexes the project classes at each build. The APK holds the linked resources, the dex files,
+     the Java resources of the dependencies and the native libraries of the AARs; apksig aligns and signs it.
+
+`android: bundle` links the resources again in proto format, and builds the bundle with bundletool from the same
+dex files; it is signed with jarsigner.
 
 ## Limitations
 
-- Libraries only: applications (APK, AAB) and device commands come in
-  [phase 2](https://github.com/jeka-dev/android-plugin/issues/3).
+- Debug builds only: no release build, R8 shrinking nor release signing yet
+  ([phase 3](https://github.com/jeka-dev/android-plugin/issues/4)). The bundle is signed with the debug key, which
+  Google Play rejects.
 - `android.jar` is on the classpath rather than the boot classpath: Java APIs missing from Android are not reported at
   compile time.
-- No build types, flavors, BuildConfig, data binding, NDK, unit tests with Android stubs, lint: see the
+- No flavors, BuildConfig, data binding, Compose, NDK, unit tests with Android stubs, lint: see the
   [roadmap](https://github.com/jeka-dev/android-plugin/issues/1).
 
-## Sample
+## Samples
 
-[samples/library](samples/library) is a small library using AppCompat. From this repository:
+From this repository, build the plugin first with `./jeka base: pack`, then:
 
-```shell
-./jeka base: pack                        # builds the plugin
-cd samples/library
-../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack
-```
+- [samples/library](samples/library): a small library using AppCompat.
+  `cd samples/library && ../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack`
+- [samples/app](samples/app): an app with an AppCompat activity, resources and assets.
+  `cd samples/app && ../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack android: run`

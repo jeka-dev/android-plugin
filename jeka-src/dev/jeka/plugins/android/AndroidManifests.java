@@ -16,6 +16,8 @@ import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Reads and processes Android manifests.
@@ -74,6 +76,98 @@ final class AndroidManifests {
         Node first = firstElement(manifest);
         manifest.insertBefore(usesSdk, first);
         write(document, target);
+    }
+
+    private static final Set<String> COMPONENT_TAGS = Set.of("application", "activity", "activity-alias",
+            "service", "receiver", "provider", "instrumentation");
+
+    private static final List<String> CLASS_ATTRIBUTES = List.of("name", "targetActivity", "backupAgent",
+            "manageSpaceActivity", "parentActivityName");
+
+    /**
+     * Writes the main manifest of an application, to be merged: the source manifest with the <code>package</code>
+     * set to the namespace, relative class names (<code>.MainActivity</code>) made absolute, and no
+     * <code>uses-sdk</code>, given to the merger instead.
+     */
+    static void processAppManifest(Path source, String namespace, Path target) {
+        if (!Files.isRegularFile(source)) {
+            throw new IllegalStateException("No Android manifest found at " + source + ". An application needs "
+                    + "one, declaring at least its activities.");
+        }
+        Document document = parse(source);
+        Element manifest = document.getDocumentElement();
+        String sourcePackage = manifest.getAttribute("package");
+        if (!sourcePackage.isBlank() && !sourcePackage.equals(namespace)) {
+            JkLog.warn("The package '%s' of %s is ignored: the namespace '%s' is used. Remove the package "
+                    + "attribute from the manifest.", sourcePackage, source, namespace);
+        }
+        manifest.setAttribute("package", namespace);
+        NodeList usesSdks = manifest.getElementsByTagName("uses-sdk");
+        for (int i = usesSdks.getLength() - 1; i >= 0; i--) {
+            Element usesSdk = (Element) usesSdks.item(i);
+            if (usesSdk.hasAttributeNS(ANDROID_NS, "minSdkVersion")
+                    || usesSdk.hasAttributeNS(ANDROID_NS, "targetSdkVersion")) {
+                JkLog.warn("The uses-sdk element of %s is ignored: @android.minSdk and @android.targetSdk are used.",
+                        source);
+            }
+            usesSdk.getParentNode().removeChild(usesSdk);
+        }
+        expandClassNames(manifest, namespace);
+        write(document, target);
+    }
+
+    private static void expandClassNames(Element element, String namespace) {
+        if (COMPONENT_TAGS.contains(element.getTagName())) {
+            for (String attribute : CLASS_ATTRIBUTES) {
+                String value = element.getAttributeNS(ANDROID_NS, attribute);
+                if (value.startsWith(".")) {
+                    element.setAttributeNS(ANDROID_NS, "android:" + attribute, namespace + value);
+                } else if (!value.isEmpty() && !value.contains(".") && !value.startsWith("$")) {
+                    element.setAttributeNS(ANDROID_NS, "android:" + attribute, namespace + "." + value);
+                }
+            }
+        }
+        for (Node child = element.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (child instanceof Element childElement) {
+                expandClassNames(childElement, namespace);
+            }
+        }
+    }
+
+    /**
+     * Returns the name of the activity started by the launcher, declared in the specified merged manifest, or
+     * <code>null</code> if there is none.
+     */
+    static String launcherActivity(Path manifest) {
+        Element root = parse(manifest).getDocumentElement();
+        for (String tag : List.of("activity", "activity-alias")) {
+            NodeList activities = root.getElementsByTagName(tag);
+            for (int i = 0; i < activities.getLength(); i++) {
+                Element activity = (Element) activities.item(i);
+                if ("false".equals(activity.getAttributeNS(ANDROID_NS, "enabled"))) {
+                    continue;
+                }
+                NodeList filters = activity.getElementsByTagName("intent-filter");
+                for (int j = 0; j < filters.getLength(); j++) {
+                    Element filter = (Element) filters.item(j);
+                    if (hasNamedChild(filter, "action", "android.intent.action.MAIN")
+                            && hasNamedChild(filter, "category", "android.intent.category.LAUNCHER")) {
+                        return activity.getAttributeNS(ANDROID_NS, "name");
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasNamedChild(Element parent, String tag, String name) {
+        NodeList children = parent.getElementsByTagName(tag);
+        for (int i = 0; i < children.getLength(); i++) {
+            if (name.equals(((Element) children.item(i)).getAttributeNS(ANDROID_NS, "name"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Node firstElement(Element parent) {

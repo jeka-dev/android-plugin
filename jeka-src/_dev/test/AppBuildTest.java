@@ -1,0 +1,172 @@
+package _dev.test;
+
+import dev.jeka.core.api.depmanagement.JkVersion;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class AppBuildTest {
+
+    @TempDir
+    Path tempDir;
+
+    @Test
+    void processAppManifest_expandsRelativeClassNames_andRemovesUsesSdk() throws Exception {
+        Path source = tempDir.resolve("AndroidManifest.xml");
+        Files.writeString(source, """
+                <?xml version="1.0" encoding="utf-8"?>
+                <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                    <uses-sdk android:minSdkVersion="16" />
+                    <application android:name=".App" android:label="x">
+                        <activity android:name=".MainActivity" android:parentActivityName="Home" />
+                        <activity android:name="org.other.Activity" />
+                        <service android:name=".sync.SyncService" />
+                        <meta-data android:name="key.not.a.class" android:value="v" />
+                    </application>
+                </manifest>
+                """);
+        Path target = tempDir.resolve("out/AndroidManifest.xml");
+
+        Internals.invokeStatic("AndroidManifests", "processAppManifest", source, "com.example.app", target);
+
+        String manifest = Files.readString(target);
+        assertTrue(manifest.contains("package=\"com.example.app\""), manifest);
+        assertFalse(manifest.contains("uses-sdk"), manifest);
+        assertTrue(manifest.contains("android:name=\"com.example.app.App\""), manifest);
+        assertTrue(manifest.contains("android:name=\"com.example.app.MainActivity\""), manifest);
+        assertTrue(manifest.contains("android:parentActivityName=\"com.example.app.Home\""), manifest);
+        assertTrue(manifest.contains("android:name=\"org.other.Activity\""), manifest);
+        assertTrue(manifest.contains("android:name=\"com.example.app.sync.SyncService\""), manifest);
+        assertTrue(manifest.contains("android:name=\"key.not.a.class\""), manifest);
+    }
+
+    @Test
+    void processAppManifest_withoutManifest_fails() {
+        Exception e = assertThrows(IllegalStateException.class, () -> Internals.invokeStatic("AndroidManifests",
+                "processAppManifest", tempDir.resolve("missing.xml"), "com.example.app", tempDir.resolve("o.xml")));
+        assertTrue(e.getMessage().contains("No Android manifest found"), e.getMessage());
+    }
+
+    @Test
+    void launcherActivity_findsTheMainLauncherActivity() throws Exception {
+        Path manifest = tempDir.resolve("AndroidManifest.xml");
+        Files.writeString(manifest, """
+                <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.app">
+                    <application>
+                        <activity android:name="com.example.app.Settings">
+                            <intent-filter><action android:name="android.intent.action.MAIN" /></intent-filter>
+                        </activity>
+                        <activity android:name="com.example.app.Disabled" android:enabled="false">
+                            <intent-filter>
+                                <action android:name="android.intent.action.MAIN" />
+                                <category android:name="android.intent.category.LAUNCHER" />
+                            </intent-filter>
+                        </activity>
+                        <activity android:name="com.example.app.Main">
+                            <intent-filter>
+                                <action android:name="android.intent.action.MAIN" />
+                                <category android:name="android.intent.category.LAUNCHER" />
+                            </intent-filter>
+                        </activity>
+                    </application>
+                </manifest>
+                """);
+        assertEquals("com.example.app.Main", Internals.invokeStatic("AndroidManifests", "launcherActivity", manifest));
+
+        Files.writeString(manifest, """
+                <manifest xmlns:android="http://schemas.android.com/apk/res/android"><application /></manifest>
+                """);
+        assertNull(Internals.invokeStatic("AndroidManifests", "launcherActivity", manifest));
+    }
+
+    @Test
+    void parseDevices_readsSerialStateAndModel() throws Exception {
+        String output = """
+                * daemon not running; starting now at tcp:5037
+                * daemon started successfully
+                List of devices attached
+                emulator-5554          device product:sdk_gphone64 model:sdk_gphone64_arm64 device:emu64a
+                R58M123ABC             unauthorized usb:1-1 transport_id:2
+
+                """;
+        List<?> devices = (List<?>) Internals.invokeStatic("Adb", "parseDevices", output);
+        assertEquals(2, devices.size());
+        assertEquals("emulator-5554", Internals.invoke(devices.get(0), "serial"));
+        assertEquals("device", Internals.invoke(devices.get(0), "state"));
+        assertEquals("sdk_gphone64_arm64", Internals.invoke(devices.get(0), "model"));
+        assertEquals(true, Internals.invoke(devices.get(0), "isOnline"));
+        assertEquals("unauthorized", Internals.invoke(devices.get(1), "state"));
+        assertEquals(false, Internals.invoke(devices.get(1), "isOnline"));
+        assertEquals(List.of(), Internals.invokeStatic("Adb", "parseDevices", "List of devices attached\n\n"));
+    }
+
+    @Test
+    void isJavaResource_excludesClassesSignaturesAndBuildMetadata() throws Exception {
+        for (String kept : List.of("META-INF/services/kotlinx.coroutines.CoroutineExceptionHandler",
+                "META-INF/androidx.core_core.version", "kotlin/kotlin.kotlin_builtins", "okhttp3/publicsuffixes.gz",
+                "META-INF/x.kotlin_module")) {
+            assertEquals(true, Internals.invokeStatic("AndroidAppBuild", "isJavaResource", kept), kept);
+        }
+        for (String excluded : List.of("a/B.class", "module-info.class", "META-INF/MANIFEST.MF",
+                "META-INF/CERT.SF", "META-INF/CERT.RSA", "META-INF/maven/g/a/pom.xml",
+                "META-INF/versions/9/module-info.class", "META-INF/LICENSE.txt", "META-INF/NOTICE",
+                "LICENSE", "kotlin/Any.kotlin_metadata", "a/.hidden", "META-INF/proguard/rules.pro",
+                "META-INF/com.android.tools/r8/rules.pro")) {
+            assertEquals(false, Internals.invokeStatic("AndroidAppBuild", "isJavaResource", excluded), excluded);
+        }
+    }
+
+    @Test
+    void dexNames_followAndroidNaming() throws Exception {
+        assertEquals("classes.dex", Internals.invokeStatic("AndroidAppBuild", "dexName", 0));
+        assertEquals("classes2.dex", Internals.invokeStatic("AndroidAppBuild", "dexName", 1));
+        assertEquals("classes10.dex", Internals.invokeStatic("AndroidAppBuild", "dexName", 9));
+        assertEquals(10, Internals.invokeStatic("Dexer", "dexIndex", Path.of("classes10.dex")));
+        assertEquals(1, Internals.invokeStatic("Dexer", "dexIndex", Path.of("classes.dex")));
+    }
+
+    @Test
+    void rClassWriter_withAppValues_writesFinalFieldsWithTheAppIds() throws Exception {
+        Path appRTxt = tempDir.resolve("app-R.txt");
+        Files.writeString(appRTxt, """
+                int string app_name 0x7f0e0001
+                int string lib_title 0x7f0e0002
+                int[] styleable LibView { 0x7f040001, 0x7f040002 }
+                int styleable LibView_color 1
+                """);
+        Path libRTxt = tempDir.resolve("lib-R.txt");
+        Files.writeString(libRTxt, """
+                int string lib_title 0x0
+                int[] styleable LibView { 0x0, 0x0 }
+                int styleable LibView_color 1
+                """);
+        @SuppressWarnings("unchecked")
+        Map<String, String> values = (Map<String, String>) Internals.invokeStatic("RClassWriter", "readValues",
+                appRTxt);
+        Object writer = Internals.invokeStatic("RClassWriter", "withValuesOf", values);
+        Internals.invoke(writer, "addSymbols", libRTxt);
+        Path rJava = (Path) Internals.invoke(writer, "write", tempDir.resolve("src"), "com.example.lib");
+
+        String source = Files.readString(rJava);
+        assertTrue(source.contains("public static final int lib_title = 0x7f0e0002;"), source);
+        assertTrue(source.contains("public static final int[] LibView = { 0x7f040001, 0x7f040002};"), source);
+        assertFalse(source.contains("app_name"), source);
+    }
+
+    @Test
+    void kotlinStdlibAlignment_detectsVersionsBeforeTheMerge() throws Exception {
+        assertEquals(true, Internals.invokeStatic("KotlinStdlibAlignment", "isOlderThanMerge",
+                JkVersion.of("1.6.21")));
+        assertEquals(false, Internals.invokeStatic("KotlinStdlibAlignment", "isOlderThanMerge",
+                JkVersion.of("1.8.0")));
+        assertEquals(false, Internals.invokeStatic("KotlinStdlibAlignment", "isOlderThanMerge",
+                JkVersion.of("2.2.10")));
+    }
+
+}
