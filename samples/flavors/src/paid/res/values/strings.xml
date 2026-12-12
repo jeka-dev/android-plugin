@@ -1,0 +1,4 @@
+<resources>
+    <!-- Replaces the string of src/main for the paid flavor -->
+    <string name="edition">Paid edition</string>
+</resources>

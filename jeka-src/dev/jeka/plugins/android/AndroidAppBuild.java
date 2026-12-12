@@ -82,6 +82,33 @@ final class AndroidAppBuild {
         return workDir().resolve("compiled-res.zip");
     }
 
+    // The source set directories of the variant, from the lowest priority (main) to the highest (the variant)
+    private List<Path> sourceSetDirs() {
+        return settings.sourceSetDirs();
+    }
+
+    // The resource directories of the source sets, from the lowest priority to the highest
+    private List<Path> resDirs() {
+        return sourceSetDirs().stream().map(dir -> dir.resolve("res")).filter(AndroidLibraryBuild::hasFiles).toList();
+    }
+
+    private Path compiledRes(int index) {
+        return index == 0 ? compiledRes() : workDir().resolve("compiled-res-" + index + ".zip");
+    }
+
+    // The manifests of the source sets other than main, from the highest priority to the lowest
+    private List<Path> overlayManifests() {
+        List<Path> result = new ArrayList<>();
+        List<Path> dirs = sourceSetDirs();
+        for (int i = dirs.size() - 1; i >= 1; i--) {
+            Path manifest = dirs.get(i).resolve("AndroidManifest.xml");
+            if (Files.isRegularFile(manifest)) {
+                result.add(manifest);
+            }
+        }
+        return result;
+    }
+
     // Resources generated from @android.resValues
     private Path generatedResDir() {
         return workDir().resolve("generated-res");
@@ -140,9 +167,10 @@ final class AndroidAppBuild {
         mergeManifests(aars);
 
         Aapt2 aapt2 = settings.aapt2();
-        JkUtilsPath.deleteIfExists(compiledRes());
-        if (AndroidLibraryBuild.hasFiles(resDir())) {
-            aapt2.compileDir(resDir(), compiledRes());
+        deleteCompiledRes();
+        List<Path> resDirs = resDirs();
+        for (int i = 0; i < resDirs.size(); i++) {
+            aapt2.compileDir(resDirs.get(i), compiledRes(i));
         }
         JkUtilsPath.deleteIfExists(compiledGeneratedRes());
         BuildConfigs.writeResValues(generatedResDir(), settings.resValues());
@@ -197,8 +225,13 @@ final class AndroidAppBuild {
         if (debuggable()) {
             args.add("--debug-mode");
         }
-        if (Files.isDirectory(assetsDir())) {
-            args.addAll(List.of("-A", assetsDir().toString()));
+        // Assets of the source sets, the highest priority first
+        List<Path> dirs = new ArrayList<>(sourceSetDirs());
+        Collections.reverse(dirs);
+        for (Path dir : dirs) {
+            if (Files.isDirectory(dir.resolve("assets"))) {
+                args.addAll(List.of("-A", dir.resolve("assets").toString()));
+            }
         }
         for (AarArchive aar : aars) {
             Path assets = aar.getDir().resolve("assets");
@@ -218,10 +251,22 @@ final class AndroidAppBuild {
         if (Files.isRegularFile(compiledGeneratedRes())) {
             args.addAll(List.of("-R", compiledGeneratedRes().toString()));
         }
-        if (Files.isRegularFile(compiledRes())) {
-            args.addAll(List.of("-R", compiledRes().toString()));
+        // Then the resources of the source sets, main first: later ones override earlier ones
+        for (int i = 0; i < resDirs().size(); i++) {
+            if (Files.isRegularFile(compiledRes(i))) {
+                args.addAll(List.of("-R", compiledRes(i).toString()));
+            }
         }
         return args;
+    }
+
+    private void deleteCompiledRes() {
+        try (Stream<Path> files = Files.list(workDir())) {
+            files.filter(path -> path.getFileName().toString().startsWith("compiled-res"))
+                    .forEach(JkUtilsPath::deleteIfExists);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private void mergeManifests(List<AarArchive> aars) {
@@ -234,6 +279,17 @@ final class AndroidAppBuild {
                 .toList();
         String applicationId = settings.applicationId();
         List<String> args = new ArrayList<>(List.of("--main", mainManifest.toString()));
+        // Manifests of the variant, build type and flavors, processed as the main one
+        List<String> overlays = new ArrayList<>();
+        List<Path> overlayManifests = overlayManifests();
+        for (int i = 0; i < overlayManifests.size(); i++) {
+            Path processed = workDir().resolve("merged-manifest/overlay-" + i + "-AndroidManifest.xml");
+            AndroidManifests.processOverlayManifest(overlayManifests.get(i), settings.namespace(), processed);
+            overlays.add(processed.toString());
+        }
+        if (!overlays.isEmpty()) {
+            args.addAll(List.of("--overlays", String.join(File.pathSeparator, overlays)));
+        }
         if (!libManifests.isEmpty()) {
             args.addAll(List.of("--libs", String.join(File.pathSeparator, libManifests)));
         }
@@ -271,8 +327,16 @@ final class AndroidAppBuild {
         settings.resValues().forEach(value -> sb.append("resValue=").append(value).append('\n'));
         sb.append("manifest=").append(Files.isRegularFile(sourceManifest())
                 ? AndroidLibraryBuild.readQuietly(sourceManifest()) : "none").append('\n');
-        sb.append("res=").append(checksum(resDir())).append('\n');
-        sb.append("assets=").append(checksum(assetsDir())).append('\n');
+        sb.append("variant=").append(settings.variantName()).append('\n');
+        for (Path dir : sourceSetDirs()) {
+            sb.append("sourceSet=").append(dir).append('\n');
+            sb.append("res=").append(checksum(dir.resolve("res"))).append('\n');
+            sb.append("assets=").append(checksum(dir.resolve("assets"))).append('\n');
+            Path manifest = dir.resolve("AndroidManifest.xml");
+            if (!dir.equals(sourceSetDirs().get(0)) && Files.isRegularFile(manifest)) {
+                sb.append("manifest=").append(AndroidLibraryBuild.readQuietly(manifest)).append('\n');
+            }
+        }
         aars.forEach(aar -> sb.append("aar=").append(aar.getDir().getFileName()).append('\n'));
         return AndroidLibraryBuild.sha256(sb.toString());
     }
@@ -676,6 +740,13 @@ final class AndroidAppBuild {
         Signing.SigningConfig signingConfig();
 
         List<BuildConfigs.Field> resValues();
+
+        /**
+         * The source set directories of the variant, from the lowest priority (src/main) to the highest.
+         */
+        List<Path> sourceSetDirs();
+
+        String variantName();
 
         /**
          * The version of desugar_jdk_libs, or null without core library desugaring.
