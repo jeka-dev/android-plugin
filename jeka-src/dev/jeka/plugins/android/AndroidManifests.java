@@ -116,6 +116,22 @@ final class AndroidManifests {
         write(document, target);
     }
 
+    /**
+     * Writes a manifest of a source set other than main, to be merged as an overlay: relative class names are made
+     * absolute, the package and the uses-sdk are removed.
+     */
+    static void processOverlayManifest(Path source, String namespace, Path target) {
+        Document document = parse(source);
+        Element manifest = document.getDocumentElement();
+        manifest.removeAttribute("package");
+        NodeList usesSdks = manifest.getElementsByTagName("uses-sdk");
+        for (int i = usesSdks.getLength() - 1; i >= 0; i--) {
+            usesSdks.item(i).getParentNode().removeChild(usesSdks.item(i));
+        }
+        expandClassNames(manifest, namespace);
+        write(document, target);
+    }
+
     private static void expandClassNames(Element element, String namespace) {
         if (COMPONENT_TAGS.contains(element.getTagName())) {
             for (String attribute : CLASS_ATTRIBUTES) {

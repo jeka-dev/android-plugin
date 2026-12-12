@@ -152,6 +152,33 @@ not found. Rendering on the JVM, without device, is not supported yet.
 View Binding adds `androidx.databinding:viewbinding`; desugaring uses `com.android.tools:desugar_jdk_libs`, dexed
 once with L8 and added to the APK.
 
+### Product flavors and variants
+
+```properties
+@android.flavors.free.applicationIdSuffix=.free
+@android.flavors.free.buildConfigFields=int MAX_ITEMS=3
+@android.flavors.paid.versionCode=2
+@android.flavors.paid.dependencies=com.example:billing:1.0
+```
+
+```shell
+jeka android: variants                                       # lists freeDebug, freeRelease, paidDebug, paidRelease
+jeka project: pack -D@android.flavor=paid -D@android.buildType=RELEASE
+```
+
+A variant is a flavor of each dimension and a build type. Its source sets are, from the highest priority:
+`src/<variant>` (as `src/paidRelease`), `src/<buildType>`, `src/<flavor>` (and the combination of the flavors with
+several dimensions), then `src/main`. Each holds `java`, `kotlin`, `res`, `assets` and an `AndroidManifest.xml`
+merged into the main one. Java and Kotlin sources are added; resources and assets of higher priority replace those
+of lower priority.
+
+Flavor options: `dimension`, `applicationId`, `applicationIdSuffix`, `versionCode`, `versionName`,
+`versionNameSuffix`, `minSdk`, `buildConfigFields`, `resValues`, `dependencies`. With several dimensions, declare
+them with `@android.flavorDimensions=tier,env` (the first one has the highest priority) and select a flavor of each:
+`-D@android.flavor=paid,staging`. Without selection, the first flavor of each dimension is used. Build types also
+take `dependencies`, as `@android.debug.dependencies=androidx.compose.ui:ui-tooling:1.11.4`. `BuildConfig` gets a
+`FLAVOR` field.
+
 ### BuildConfig and generated resources
 
 ```properties
@@ -231,6 +258,9 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.type` | `LIBRARY` | `LIBRARY` or `APP`. |
 | `@android.buildType` | `DEBUG` | `DEBUG` or `RELEASE`. |
 | `@android.debug.*`, `@android.release.*` | | Options of each build type: `debuggable`, `minify`, `shrinkResources`, `proguardFiles`, `applicationIdSuffix`, `versionNameSuffix`, `buildConfigFields`, `resValues`, `keystore`, `storePassword`, `keyAlias`, `keyPassword`. |
+| `@android.flavors.<name>.*` | | Product flavors and their options (see above). |
+| `@android.flavorDimensions` | | Flavor dimensions, comma-separated. |
+| `@android.flavor` | first flavors | Selected flavors, one per dimension. |
 | `@android.buildConfig` | `false` | Generates the `BuildConfig` class. |
 | `@android.buildConfigFields` | | Custom `BuildConfig` fields, as `String API_URL="https://x"; int RETRIES=3`. |
 | `@android.resValues` | | Generated resources of an app, as `string label=Hello; bool flag=true`. |
@@ -293,8 +323,8 @@ dex files; it is signed with jarsigner.
 - With core library desugaring, the desugared library is not shrunk in release builds: the APK is larger than
   with the Android Gradle plugin.
 - `minSdk` below 21 (legacy multidex) is not supported: apps with more than one dex file need API 21+.
-- Two build types only, `debug` and `release`: custom build types and flavors come with
-  [phase 5](https://github.com/jeka-dev/android-plugin/issues/6).
+- Two build types only, `debug` and `release`.
+- Flavors and source sets other than `main` apply to apps; libraries use `src/main` only.
 - `android.jar` is on the classpath rather than the boot classpath: Java APIs missing from Android are not reported at
   compile time.
 - No flavors, data binding, NDK, unit tests with Android stubs, lint: see the
@@ -308,6 +338,8 @@ From this repository, build the plugin first with `./jeka base: pack`, then:
   `cd samples/library && ../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack`
 - [samples/app](samples/app): an app with an AppCompat activity, resources, assets, View Binding, `BuildConfig`,
   core library desugaring and a minified release build.
+- [samples/flavors](samples/flavors): an app with `free` and `paid` flavors, each with its code, resources and
+  `BuildConfig` fields, and a manifest for debug builds.
 - [samples/compose](samples/compose): an app in Kotlin with Jetpack Compose and Material 3. It needs the Kotlin
   plugin of the same JeKa version.
   `cd samples/app && ../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack android: run`

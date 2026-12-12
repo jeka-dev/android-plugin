@@ -12,6 +12,7 @@ import dev.jeka.core.api.utils.JkUtilsPath;
 import dev.jeka.core.api.utils.JkUtilsString;
 import dev.jeka.core.tool.JkDoc;
 import dev.jeka.core.tool.JkInject;
+import dev.jeka.core.tool.JkMultiValue;
 import dev.jeka.core.tool.JkPostInit;
 import dev.jeka.core.tool.KBean;
 import dev.jeka.core.tool.builtins.project.ProjectKBean;
@@ -23,7 +24,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @JkDoc("""
         Builds Android libraries (AAR) and apps (APK, AAB) without Android Studio, and drives devices.
@@ -75,6 +80,17 @@ public class AndroidKBean extends KBean {
 
     @JkDoc("Build type: DEBUG or RELEASE. Each one has its options, as '@android.release.minify=true'.")
     public BuildType buildType = BuildType.DEBUG;
+
+    @JkDoc("Product flavors, as '@android.flavors.free.applicationIdSuffix=.free'. Each flavor has a source set, " +
+            "src/<flavor>, and its options.")
+    public final JkMultiValue<JkFlavorOptions> flavors = JkMultiValue.of(JkFlavorOptions.class);
+
+    @JkDoc("Flavor dimensions, comma-separated, the first one having the highest priority. Optional with a single " +
+            "dimension.")
+    public String flavorDimensions;
+
+    @JkDoc("Selected flavors, comma-separated, one per dimension. Default: the first flavor of each dimension.")
+    public String flavor;
 
     @JkDoc("Options of the DEBUG build type.")
     public final JkBuildTypeOptions debug = JkBuildTypeOptions.ofDebug();
@@ -208,6 +224,20 @@ public class AndroidKBean extends KBean {
         project.compilation.dependencies.modify(deps -> deps.andFiles(androidJar()));
         project.pack.runtimeDependencies.modify(deps -> deps.minus(androidJar()));
 
+        // Sources and dependencies of the variant: flavors and build type
+        for (String sourceSet : variant().sourceSets()) {
+            if (!sourceSet.equals("main")) {
+                project.compilation.layout.addSources("src/" + sourceSet + "/java");
+                project.compilation.layout.addSources("src/" + sourceSet + "/kotlin");
+            }
+        }
+        project.compilation.dependencies.modify(deps -> {
+            for (String coordinate : variantDependencies()) {
+                deps = deps.and(coordinate);
+            }
+            return deps;
+        });
+
         project.compilation.addSourceGenerator("android-buildconfig", this::generateBuildConfig);
         project.compilation.addSourceGenerator("android-viewbinding", this::generateViewBindings);
         project.compilation.dependencies.modify(deps -> viewBinding
@@ -274,11 +304,12 @@ public class AndroidKBean extends KBean {
         if (type == Type.APP) {
             print("Application id", JkUtilsString.isBlank(namespace) && JkUtilsString.isBlank(applicationId)
                     ? "<not set>" : resolvedApplicationId());
-            print("Version", resolvedVersionName() + " (code " + versionCode + ")");
+            print("Version", resolvedVersionName() + " (code " + resolvedVersionCode() + ")");
         }
+        print("Variant", variant().name() + " (source sets: " + String.join(", ", variant().sourceSets()) + ")");
         print("Build type", buildTypeName() + describe(buildTypeOptions()));
         print("Compile SDK", compileSdk);
-        print("Min SDK", Integer.toString(minSdk));
+        print("Min SDK", Integer.toString(resolvedMinSdk()));
         if (type == Type.APP) {
             print("Target SDK", Integer.toString(resolvedTargetSdk()));
         }
@@ -313,6 +344,14 @@ public class AndroidKBean extends KBean {
         print("Consumer rules", build.consumerRules() + existence(build.consumerRules()));
         print("Output AAR", (mainArtifactSet
                 ? project.artifactLocator.getMainArtifactPath() : build.aarPath()).toString());
+    }
+
+    @JkDoc("Lists the variants of the app (flavors and build types), marking the selected one.")
+    public void variants() {
+        String selected = variant().name();
+        for (String name : Variants.all(flavorMap(), flavorDimensions, List.of("debug", "release"))) {
+            System.out.println((name.equals(selected) ? "* " : "  ") + name);
+        }
     }
 
     @JkDoc("Builds the Android App Bundle (AAB) of the app, signed with the key of the build type, and prints its path.")
@@ -582,7 +621,7 @@ public class AndroidKBean extends KBean {
 
         @Override
         public int minSdk() {
-            return minSdk;
+            return resolvedMinSdk();
         }
 
         @Override
@@ -612,7 +651,7 @@ public class AndroidKBean extends KBean {
 
         @Override
         public int versionCode() {
-            return versionCode;
+            return resolvedVersionCode();
         }
 
         @Override
@@ -637,7 +676,7 @@ public class AndroidKBean extends KBean {
 
         @Override
         public Dexer dexer() {
-            return new Dexer(tools(), r8Version, androidJar(), minSdk,
+            return new Dexer(tools(), r8Version, androidJar(), resolvedMinSdk(),
                     coreLibraryDesugaring ? new Desugaring(tools(), desugarJdkLibsVersion) : null);
         }
 
@@ -668,7 +707,23 @@ public class AndroidKBean extends KBean {
 
         @Override
         public List<BuildConfigs.Field> resValues() {
-            return BuildConfigs.parseResValues(resValues, buildTypeOptions().resValues);
+            List<String> specs = new ArrayList<>();
+            specs.add(resValues);
+            specs.addAll(variant().flavorValues(options -> options.resValues));
+            specs.add(buildTypeOptions().resValues);
+            return BuildConfigs.parseResValues(specs.toArray(new String[0]));
+        }
+
+        @Override
+        public List<Path> sourceSetDirs() {
+            List<String> sourceSets = new ArrayList<>(variant().sourceSets());
+            Collections.reverse(sourceSets);
+            return sourceSets.stream().map(name -> getBaseDir().resolve("src").resolve(name)).toList();
+        }
+
+        @Override
+        public String variantName() {
+            return variant().name();
         }
     }
 
@@ -715,13 +770,24 @@ public class AndroidKBean extends KBean {
         if (!viewBinding) {
             return;
         }
-        int count = ViewBindings.generate(getBaseDir().resolve("src/main/res"), requiredNamespace(), dir);
+        // The layouts of the source sets with a higher priority replace those of lower priority
+        List<String> sourceSets = new ArrayList<>(variant().sourceSets());
+        Collections.reverse(sourceSets);
+        int count = 0;
+        for (String sourceSet : sourceSets) {
+            count += ViewBindings.generate(getBaseDir().resolve("src").resolve(sourceSet).resolve("res"),
+                    requiredNamespace(), dir);
+        }
         JkLog.verbose("%s View Binding classes generated.", count);
     }
 
     private void generateBuildConfig(Path dir) {
         JkBuildTypeOptions options = buildTypeOptions();
-        List<BuildConfigs.Field> custom = BuildConfigs.parseFields(buildConfigFields, options.buildConfigFields);
+        List<String> specs = new ArrayList<>();
+        specs.add(buildConfigFields);
+        specs.addAll(variant().flavorValues(flavorOptions -> flavorOptions.buildConfigFields));
+        specs.add(options.buildConfigFields);
+        List<BuildConfigs.Field> custom = BuildConfigs.parseFields(specs.toArray(new String[0]));
         if (!buildConfig && custom.isEmpty()) {
             return;
         }
@@ -735,8 +801,14 @@ public class AndroidKBean extends KBean {
                     BuildConfigs.javaString(requiredNamespace())));
         }
         fields.add(new BuildConfigs.Field("String", "BUILD_TYPE", BuildConfigs.javaString(buildTypeName())));
+        if (!variant().flavors().isEmpty()) {
+            fields.add(new BuildConfigs.Field("String", "FLAVOR",
+                    BuildConfigs.javaString(String.join("", variant().flavors().stream()
+                            .map(name -> name == variant().flavors().get(0) ? name : Variants.capitalize(name))
+                            .toList()))));
+        }
         if (type == Type.APP) {
-            fields.add(new BuildConfigs.Field("int", "VERSION_CODE", Integer.toString(versionCode)));
+            fields.add(new BuildConfigs.Field("int", "VERSION_CODE", Integer.toString(resolvedVersionCode())));
             fields.add(new BuildConfigs.Field("String", "VERSION_NAME",
                     BuildConfigs.javaString(resolvedVersionName())));
         }
@@ -753,9 +825,50 @@ public class AndroidKBean extends KBean {
     }
 
     private String resolvedApplicationId() {
-        String base = JkUtilsString.isBlank(applicationId) ? requiredNamespace() : applicationId.trim();
+        String flavorId = variant().flavorValue(options -> options.applicationId);
+        String base = flavorId != null ? flavorId.trim()
+                : JkUtilsString.isBlank(applicationId) ? requiredNamespace() : applicationId.trim();
         String suffix = buildTypeOptions().applicationIdSuffix;
-        return JkUtilsString.isBlank(suffix) ? base : base + suffix.trim();
+        return base + variant().flavorSuffix(options -> options.applicationIdSuffix)
+                + (JkUtilsString.isBlank(suffix) ? "" : suffix.trim());
+    }
+
+    private int resolvedMinSdk() {
+        Integer flavorMinSdk = variant().flavorValue(options -> options.minSdk);
+        return flavorMinSdk != null ? flavorMinSdk : minSdk;
+    }
+
+    private int resolvedVersionCode() {
+        Integer flavorVersionCode = variant().flavorValue(options -> options.versionCode);
+        return flavorVersionCode != null ? flavorVersionCode : versionCode;
+    }
+
+    private Map<String, JkFlavorOptions> flavorMap() {
+        Map<String, JkFlavorOptions> result = new LinkedHashMap<>();
+        flavors.getEntries().forEach(entry -> result.put(entry.getKey(), entry.getValue()));
+        return result;
+    }
+
+    // The variant selected by @android.flavor and @android.buildType
+    Variants.Variant variant() {
+        return Variants.select(flavorMap(), flavorDimensions, flavor, buildTypeName());
+    }
+
+    // The dependencies of the selected flavors and build type
+    private List<String> variantDependencies() {
+        List<String> specs = new ArrayList<>(variant().flavorValues(options -> options.dependencies));
+        specs.add(buildTypeOptions().dependencies);
+        List<String> result = new ArrayList<>();
+        for (String spec : specs) {
+            if (spec != null) {
+                for (String coordinate : spec.split("[\\s,]+")) {
+                    if (!coordinate.isBlank()) {
+                        result.add(coordinate.trim());
+                    }
+                }
+            }
+        }
+        return result;
     }
 
     private int resolvedTargetSdk() {
@@ -772,14 +885,19 @@ public class AndroidKBean extends KBean {
     }
 
     private String resolvedVersionName() {
-        if (!JkUtilsString.isBlank(versionName)) {
-            String suffix = buildTypeOptions().versionNameSuffix;
-            return versionName.trim() + (JkUtilsString.isBlank(suffix) ? "" : suffix.trim());
+        String flavorName = variant().flavorValue(options -> options.versionName);
+        String base;
+        if (flavorName != null) {
+            base = flavorName.trim();
+        } else if (!JkUtilsString.isBlank(versionName)) {
+            base = versionName.trim();
+        } else {
+            JkVersion version = projectKBean.project.getVersion();
+            base = version.isUnspecified() ? "1.0" : version.getValue();
         }
-        JkVersion version = projectKBean.project.getVersion();
-        String base = version.isUnspecified() ? "1.0" : version.getValue();
         String suffix = buildTypeOptions().versionNameSuffix;
-        return JkUtilsString.isBlank(suffix) ? base : base + suffix.trim();
+        return base + variant().flavorSuffix(options -> options.versionNameSuffix)
+                + (JkUtilsString.isBlank(suffix) ? "" : suffix.trim());
     }
 
     private JkAndroidSdk sdk() {
