@@ -134,6 +134,69 @@ final class AarArchive {
         }
     }
 
+    /**
+     * Returns the minimum compile SDK declared by this AAR in its metadata, 0 if none.
+     */
+    int minCompileSdk() {
+        Path metadata = dir.resolve("META-INF/com/android/build/gradle/aar-metadata.properties");
+        if (!Files.isRegularFile(metadata)) {
+            return 0;
+        }
+        java.util.Properties properties = new java.util.Properties();
+        try (java.io.Reader reader = Files.newBufferedReader(metadata)) {
+            properties.load(reader);
+        } catch (IOException e) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(properties.getProperty("minCompileSdk", "0").trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * Returns the name of the AAR file, without extension, as <i>appcompat-1.7.0</i>.
+     */
+    String displayName() {
+        String name = dir.getFileName().toString();
+        int dash = name.lastIndexOf('-');
+        return dash < 0 ? name : name.substring(0, dash);
+    }
+
+    /**
+     * Fails if some of the AARs need a compile SDK greater than the one used, as the Android Gradle plugin does.
+     */
+    static void checkCompileSdk(List<AarArchive> aars, String compileSdk) {
+        int used = compileSdkLevel(compileSdk);
+        if (used <= 0) {
+            return;
+        }
+        List<String> problems = new ArrayList<>();
+        int needed = 0;
+        for (AarArchive aar : aars) {
+            int min = aar.minCompileSdk();
+            if (min > used) {
+                problems.add(aar.displayName() + " needs compileSdk " + min);
+                needed = Math.max(needed, min);
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new IllegalStateException("Dependencies need a greater compileSdk than " + compileSdk + ":\n  "
+                    + String.join("\n  ", problems) + "\nSet '@android.compileSdk=" + needed
+                    + "', or use older versions of these dependencies.");
+        }
+    }
+
+    static int compileSdkLevel(String compileSdk) {
+        String major = compileSdk.trim().replaceFirst("^android-", "").split("[.-]")[0];
+        try {
+            return Integer.parseInt(major);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     Path rTxt() {
         return dir.resolve("R.txt");
     }

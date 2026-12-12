@@ -400,6 +400,11 @@ public class AndroidKBean extends KBean {
         }
 
         @Override
+        public String compileSdk() {
+            return compileSdk;
+        }
+
+        @Override
         public Path androidJar() {
             return AndroidKBean.this.androidJar();
         }
