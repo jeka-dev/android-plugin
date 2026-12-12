@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Hello JeKa</string>
+    <string name="greeting">Hello from an app built by JeKa!</string>
+</resources>

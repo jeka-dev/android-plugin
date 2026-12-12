@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.Hello" parent="Theme.AppCompat.Light.DarkActionBar" />
+</resources>

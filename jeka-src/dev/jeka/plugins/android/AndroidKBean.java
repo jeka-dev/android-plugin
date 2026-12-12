@@ -1,11 +1,13 @@
 package dev.jeka.plugins.android;
 
 import dev.jeka.core.api.depmanagement.JkRepo;
+import dev.jeka.core.api.depmanagement.JkVersion;
 import dev.jeka.core.api.depmanagement.artifact.JkArtifactId;
 import dev.jeka.core.api.depmanagement.publication.JkMavenPublication;
-import dev.jeka.core.api.system.JkInfo;
 import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.project.JkProjectPackaging;
+import dev.jeka.core.api.system.JkInfo;
+import dev.jeka.core.api.utils.JkUtilsPath;
 import dev.jeka.core.api.utils.JkUtilsString;
 import dev.jeka.core.tool.JkDoc;
 import dev.jeka.core.tool.JkInject;
@@ -14,14 +16,20 @@ import dev.jeka.core.tool.KBean;
 import dev.jeka.core.tool.builtins.project.ProjectKBean;
 import dev.jeka.core.tool.builtins.tooling.maven.MavenKBean;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
 
 @JkDoc("""
-        Builds Android libraries (AAR) with the project KBean, without Android Studio nor a local Android SDK.
+        Builds Android libraries (AAR) and apps (APK, AAB) without Android Studio, and drives devices.
 
-        The Android SDK platform and aapt2 are downloaded on first use and cached.
-        'jeka project: pack' creates the AAR in jeka-output.
+        Configures the project KBean; no local Android SDK is needed.
+        The Android SDK platform and the build tools are downloaded on first use and cached.
+        'jeka project: pack' creates the AAR or the APK in jeka-output.
         Sources follow the Android layout: src/main/java, src/main/res, src/main/assets, src/main/AndroidManifest.xml.""")
 public class AndroidKBean extends KBean {
 
@@ -33,7 +41,7 @@ public class AndroidKBean extends KBean {
         @JkDoc("An Android library, packaged as an AAR.")
         LIBRARY,
 
-        @JkDoc("An Android application, packaged as an APK. Not supported yet.")
+        @JkDoc("An Android application, packaged as an APK, and as an AAB with 'android: bundle'.")
         APP
     }
 
@@ -42,11 +50,15 @@ public class AndroidKBean extends KBean {
      */
     public static final String GOOGLE_MAVEN_URL = "https://dl.google.com/android/maven2/";
 
-    @JkDoc("Kind of Android module. Only LIBRARY is supported for now.")
+    @JkDoc("Kind of Android module: LIBRARY or APP.")
     public Type type = Type.LIBRARY;
 
-    @JkDoc("Package of the generated R class, and of the manifest. Required, e.g. 'com.example.mylib'.")
+    @JkDoc("Package of the generated R class, and of the classes named relatively in the manifest. " +
+            "Required, e.g. 'com.example.myapp'.")
     public String namespace;
+
+    @JkDoc("Application id of an app, identifying it on devices and on Google Play. Default: the namespace.")
+    public String applicationId;
 
     @JkDoc("Version of the Android SDK platform to compile against, e.g. '36' or '36.1'.")
     public String compileSdk = "36";
@@ -54,29 +66,59 @@ public class AndroidKBean extends KBean {
     @JkDoc("Minimum Android API level, written in the manifest.")
     public int minSdk = 24;
 
+    @JkDoc("API level an app targets, written in the manifest. Default: the API level of compileSdk.")
+    public Integer targetSdk;
+
+    @JkDoc("Version code of an app: a positive integer, greater for each new version published.")
+    public int versionCode = 1;
+
+    @JkDoc("Version name of an app, shown to users. Default: the version of the project, or 1.0 if unspecified.")
+    public String versionName;
+
     @JkDoc("Set to true to accept the Android SDK license (https://developer.android.com/studio/terms), " +
-            "needed to download the SDK platform.")
+            "needed to download the SDK platform and the platform tools (adb).")
     public boolean acceptLicense;
 
-    @JkDoc("Path of a local Android SDK to use instead of downloading the SDK platform. Optional.")
+    @JkDoc("Path of a local Android SDK to use instead of downloading the SDK platform and the platform tools. " +
+            "Optional.")
     public String sdkHome;
+
+    @JkDoc("Serial of the device or emulator used by the device commands, as listed by 'android: devices'. " +
+            "Optional when only one is connected.")
+    public String device;
+
+    @JkDoc("Number of log lines printed by 'android: logcat'.")
+    public int logcatLines = 200;
 
     @JkDoc("Version of aapt2, from Google's Maven repository (com.android.tools.build:aapt2).")
     public String aapt2Version = Aapt2.DEFAULT_VERSION;
+
+    @JkDoc("Version of D8, from Google's Maven repository (com.android.tools:r8).")
+    public String r8Version = Dexer.DEFAULT_VERSION;
+
+    @JkDoc("Version of the manifest merger, from Google's Maven repository " +
+            "(com.android.tools.build:manifest-merger).")
+    public String manifestMergerVersion = AndroidAppBuild.MANIFEST_MERGER_DEFAULT_VERSION;
+
+    @JkDoc("Version of apksig, signing the APKs, from Google's Maven repository (com.android.tools.build:apksig).")
+    public String apksigVersion = Signing.APKSIG_DEFAULT_VERSION;
+
+    @JkDoc("Version of bundletool, from Google's Maven repository (com.android.tools.build:bundletool).")
+    public String bundletoolVersion = AndroidAppBuild.BUNDLETOOL_DEFAULT_VERSION;
 
     @JkInject
     private ProjectKBean projectKBean;
 
     private Aapt2 aapt2;
 
-    private boolean aarIsMainArtifact;
+    private boolean mainArtifactSet;
 
     @JkDoc("""
-            Configures the project to build an Android library:
+            Configures the project to build an Android library or application:
 
               - adds Google's Maven repository, and resolves AAR dependencies
               - compiles against the android.jar of compileSdk, and the generated R classes
-              - creates the AAR instead of the jar""")
+              - creates the AAR, or the signed APK, instead of the jar""")
     @JkPostInit(required = true)
     private void postInit(ProjectKBean projectKBean) {
         JkProject project = projectKBean.project;
@@ -84,35 +126,47 @@ public class AndroidKBean extends KBean {
 
         // Classpaths use the jars of AAR dependencies
         project.dependencyResolver.parameters.addResolveResultCustomizer(AarDependencies::withAarsExtracted);
+        project.dependencyResolver.parameters.addResolveResultCustomizer(KotlinStdlibAlignment::align);
 
-        // Compiles against android.jar
+        // Compiles against android.jar, provided by the device at runtime
         project.compilation.dependencies.modify(deps -> deps.andFiles(androidJar()));
+        project.pack.runtimeDependencies.modify(deps -> deps.minus(androidJar()));
 
+        if (type == Type.APP) {
+            AndroidAppBuild build = appBuild(project);
+            project.compilation.addSourceGenerator(AndroidLibraryBuild.R_SOURCES_DIR_NAME, build::generateResources);
+            mainArtifactSet = MainArtifact.setExtension(project.pack, "apk");
+            if (mainArtifactSet) {
+                project.pack.setJarMaker(build::createApk);
+            } else {
+                project.pack.actions.replaceOrAppend(JkProjectPackaging.CREATE_JAR_ACTION,
+                        () -> build.createApk(build.apkPath()));
+            }
+            return;
+        }
         AndroidLibraryBuild build = libraryBuild(project);
-        project.compilation.addSourceGenerator(AndroidLibraryBuild.R_SOURCES_DIR_NAME, (Path dir) -> {
-            checkSupported();
-            build.generateRClasses(dir);
-        });
-        // The AAR is the main artifact
-        aarIsMainArtifact = MainArtifact.setExtension(project.pack, "aar");
-        if (aarIsMainArtifact) {
-            project.pack.setJarMaker(target -> {
-                checkSupported();
-                build.createAar(target);
-            });
+        project.compilation.addSourceGenerator(AndroidLibraryBuild.R_SOURCES_DIR_NAME, build::generateRClasses);
+        mainArtifactSet = MainArtifact.setExtension(project.pack, "aar");
+        if (mainArtifactSet) {
+            project.pack.setJarMaker(build::createAar);
         } else {
-            project.pack.actions.replaceOrAppend(JkProjectPackaging.CREATE_JAR_ACTION, () -> {
-                checkSupported();
-                build.createAar(build.aarPath());
-            });
+            project.pack.actions.replaceOrAppend(JkProjectPackaging.CREATE_JAR_ACTION,
+                    () -> build.createAar(build.aarPath()));
         }
     }
 
-    @JkDoc("Publishes the AAR as the main artifact, with the 'aar' packaging in the POM.")
+    @JkDoc("Publishes the AAR of a library as the main artifact, with the 'aar' packaging in the POM.")
     @JkPostInit
     private void postInit(MavenKBean mavenKBean) {
         JkMavenPublication publication = mavenKBean.getPublication();
-        if (!aarIsMainArtifact) {
+        if (type == Type.APP) {
+            publication.preActions.append("check-android-publication", () -> {
+                throw new IllegalStateException("An Android application is not published to a Maven repository: "
+                        + "publish its bundle (android: bundle) to Google Play instead.");
+            });
+            return;
+        }
+        if (!mainArtifactSet) {
             publication.preActions.append("check-android-publication", () -> {
                 throw new IllegalStateException("Publishing an AAR requires JeKa " + MainArtifact.MIN_JEKA_VERSION
                         + " or greater, able to publish a main artifact other than a jar. Running JeKa: "
@@ -125,30 +179,162 @@ public class AndroidKBean extends KBean {
         publication.removeArtifact(JkArtifactId.MAIN_JAR_ARTIFACT_ID).putArtifact(aarId);
     }
 
+    // ----------------------------------- Commands ---------------------------------------------
+
     @JkDoc("Prints the resolved Android configuration: SDK, tools and output paths.")
     public void info() {
         JkProject project = projectKBean.project;
-        AndroidLibraryBuild build = libraryBuild(project);
         JkAndroidSdk sdk = sdk();
         String platformStatus = sdk.hasPlatform(compileSdk) ? "" : sdk.isLocal() ? " (missing)"
                 : " (downloaded on first build)";
         Path aapt2Exe = aapt2().cachedExecutable();
-        System.out.println("Type               : " + type.name().toLowerCase());
-        System.out.println("Namespace          : " + (JkUtilsString.isBlank(namespace) ? "<not set>" : namespace));
-        System.out.println("Compile SDK        : " + compileSdk);
-        System.out.println("Min SDK            : " + minSdk);
-        System.out.println("SDK                : " + (sdk.isLocal() ? "local " : "downloaded ") + sdk.getRootDir());
-        System.out.println("License accepted   : " + (sdk.isLocal() || acceptLicense));
-        System.out.println("android.jar        : " + sdk.getPlatformDir(compileSdk).resolve("android.jar")
-                + platformStatus);
-        System.out.println("aapt2              : " + Aapt2.MODULE + ":" + aapt2Version + " "
+        print("Type", type.name().toLowerCase());
+        print("Namespace", JkUtilsString.isBlank(namespace) ? "<not set>" : namespace);
+        if (type == Type.APP) {
+            print("Application id", JkUtilsString.isBlank(namespace) && JkUtilsString.isBlank(applicationId)
+                    ? "<not set>" : resolvedApplicationId());
+            print("Version", resolvedVersionName() + " (code " + versionCode + ")");
+        }
+        print("Compile SDK", compileSdk);
+        print("Min SDK", Integer.toString(minSdk));
+        if (type == Type.APP) {
+            print("Target SDK", Integer.toString(resolvedTargetSdk()));
+        }
+        print("SDK", (sdk.isLocal() ? "local " : "downloaded ") + sdk.getRootDir());
+        print("License accepted", Boolean.toString(sdk.isLocal() || acceptLicense));
+        print("android.jar", sdk.getPlatformDir(compileSdk).resolve("android.jar") + platformStatus);
+        print("aapt2", Aapt2.MODULE + ":" + aapt2Version + " "
                 + aapt2Exe + (Files.isRegularFile(aapt2Exe) ? "" : " (downloaded on first build)"));
-        System.out.println("Manifest           : " + build.sourceManifest() + existence(build.sourceManifest()));
-        System.out.println("Resources          : " + build.resDir() + existence(build.resDir()));
-        System.out.println("Assets             : " + build.assetsDir() + existence(build.assetsDir()));
-        System.out.println("Consumer rules     : " + build.consumerRules() + existence(build.consumerRules()));
-        System.out.println("Output AAR         : " + (aarIsMainArtifact
-                ? project.artifactLocator.getMainArtifactPath() : build.aarPath()));
+        if (type == Type.APP) {
+            AndroidAppBuild build = appBuild(project);
+            Path adb = sdk.getPlatformToolsDir().resolve("adb");
+            print("d8", Tools.R8 + ":" + r8Version);
+            print("Manifest merger", Tools.MANIFEST_MERGER + ":" + manifestMergerVersion);
+            print("apksig", Tools.APKSIG + ":" + apksigVersion);
+            print("bundletool", Tools.BUNDLETOOL + ":" + bundletoolVersion);
+            print("adb", adb + (Files.exists(adb) || Files.exists(adb.resolveSibling("adb.exe")) ? ""
+                    : sdk.isLocal() ? " (missing)" : " (downloaded on first device command)"));
+            print("Manifest", build.sourceManifest() + existence(build.sourceManifest()));
+            print("Resources", build.resDir() + existence(build.resDir()));
+            print("Assets", build.assetsDir() + existence(build.assetsDir()));
+            print("Output APK", build.apkPath().toString());
+            print("Output bundle", build.bundlePath().toString());
+            print("Device", JkUtilsString.isBlank(device) ? "<the only connected one>" : device);
+            return;
+        }
+        AndroidLibraryBuild build = libraryBuild(project);
+        print("Manifest", build.sourceManifest() + existence(build.sourceManifest()));
+        print("Resources", build.resDir() + existence(build.resDir()));
+        print("Assets", build.assetsDir() + existence(build.assetsDir()));
+        print("Consumer rules", build.consumerRules() + existence(build.consumerRules()));
+        print("Output AAR", (mainArtifactSet
+                ? project.artifactLocator.getMainArtifactPath() : build.aarPath()).toString());
+    }
+
+    @JkDoc("Builds the Android App Bundle (AAB) of the app, signed with the debug key, and prints its path.")
+    public void bundle() {
+        AndroidAppBuild build = requireApp("bundle");
+        projectKBean.project.compilation.runIfNeeded();
+        build.createBundle(build.bundlePath());
+        System.out.println("Bundle: " + build.bundlePath());
+    }
+
+    @JkDoc("Lists the connected devices and emulators: serial, state and model.")
+    public void devices() {
+        List<Adb.Device> devices = adb().devices();
+        if (devices.isEmpty()) {
+            System.out.println("No device connected.");
+        }
+        devices.forEach(d -> System.out.println(d.serial() + "\t" + d.state() + "\t" + d.model()));
+    }
+
+    @JkDoc("Installs the APK built by 'project: pack' on the device, replacing the installed version.")
+    public void install() {
+        AndroidAppBuild build = requireApp("install");
+        String serial = installApk(build);
+        System.out.println("Installed " + resolvedApplicationId() + " on " + serial);
+    }
+
+    @JkDoc("Installs the APK built by 'project: pack' on the device, and starts its launcher activity.")
+    public void run() {
+        AndroidAppBuild build = requireApp("run");
+        String activity = build.launcherActivity();
+        String serial = installApk(build);
+        adb().start(serial, resolvedApplicationId(), activity);
+        System.out.println("Started " + resolvedApplicationId() + "/" + activity + " on " + serial);
+    }
+
+    @JkDoc("Stops the app on the device.")
+    public void stop() {
+        requireApp("stop");
+        String serial = adb().selectDevice(device);
+        adb().stop(serial, resolvedApplicationId());
+        System.out.println("Stopped " + resolvedApplicationId() + " on " + serial);
+    }
+
+    @JkDoc("Uninstalls the app from the device.")
+    public void uninstall() {
+        requireApp("uninstall");
+        String serial = adb().selectDevice(device);
+        boolean removed = adb().uninstall(serial, resolvedApplicationId());
+        System.out.println((removed ? "Uninstalled " : "Not installed: ") + resolvedApplicationId() + " on " + serial);
+    }
+
+    @JkDoc("Prints the last lines of the device log (see logcatLines): those of the app if it is running, " +
+            "all of them otherwise.")
+    public void logcat() {
+        requireApp("logcat");
+        Adb adb = adb();
+        String serial = adb.selectDevice(device);
+        String pid = adb.pid(serial, resolvedApplicationId());
+        if (pid == null) {
+            System.out.println("# " + resolvedApplicationId() + " is not running: showing all logs.");
+        }
+        System.out.println(adb.logcat(serial, pid, logcatLines));
+    }
+
+    @JkDoc("Takes a screenshot of the device, saves it as a PNG in jeka-output/android/screenshots, " +
+            "and prints its path.")
+    public void screenshot() {
+        Adb adb = adb();
+        String serial = adb.selectDevice(device);
+        byte[] png = adb.screenshot(serial);
+        String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+        Path target = projectKBean.project.getOutputDir().resolve("android/screenshots/screenshot-" + timestamp
+                + ".png");
+        JkUtilsPath.createDirectories(target.getParent());
+        try {
+            Files.write(target, png);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        System.out.println("Screenshot: " + target);
+    }
+
+    // ----------------------------------- Internals --------------------------------------------
+
+    private String installApk(AndroidAppBuild build) {
+        Path apk = build.apkPath();
+        if (!Files.isRegularFile(apk)) {
+            throw new IllegalStateException("No APK found at " + apk + ". Build it first: "
+                    + "'jeka project: pack android: " + "install'.");
+        }
+        Adb adb = adb();
+        String serial = adb.selectDevice(device);
+        adb.install(serial, apk);
+        return serial;
+    }
+
+    private AndroidAppBuild requireApp(String command) {
+        if (type != Type.APP) {
+            throw new IllegalStateException("'android: " + command + "' needs an application: set "
+                    + "'@android.type=APP'.");
+        }
+        return appBuild(projectKBean.project);
+    }
+
+    private static void print(String label, String value) {
+        System.out.println(String.format("%-19s: %s", label, value));
     }
 
     private static String existence(Path path) {
@@ -156,42 +342,117 @@ public class AndroidKBean extends KBean {
     }
 
     private AndroidLibraryBuild libraryBuild(JkProject project) {
-        return new AndroidLibraryBuild(project, new AndroidLibraryBuild.AndroidSettings() {
-            @Override
-            public String namespace() {
-                return requiredNamespace();
-            }
-
-            @Override
-            public int minSdk() {
-                return minSdk;
-            }
-
-            @Override
-            public Path androidJar() {
-                return AndroidKBean.this.androidJar();
-            }
-
-            @Override
-            public Aapt2 aapt2() {
-                return AndroidKBean.this.aapt2();
-            }
-        });
+        return new AndroidLibraryBuild(project, new Settings());
     }
 
-    private void checkSupported() {
-        if (type != Type.LIBRARY) {
-            throw new IllegalStateException("@android.type=" + type + " is not supported yet: only LIBRARY is. "
-                    + "See https://github.com/jeka-dev/android-plugin/issues/3");
+    private AndroidAppBuild appBuild(JkProject project) {
+        return new AndroidAppBuild(project, new Settings());
+    }
+
+    private class Settings implements AndroidAppBuild.AppSettings {
+
+        @Override
+        public String namespace() {
+            return requiredNamespace();
+        }
+
+        @Override
+        public int minSdk() {
+            return minSdk;
+        }
+
+        @Override
+        public Path androidJar() {
+            return AndroidKBean.this.androidJar();
+        }
+
+        @Override
+        public Aapt2 aapt2() {
+            return AndroidKBean.this.aapt2();
+        }
+
+        @Override
+        public String applicationId() {
+            return resolvedApplicationId();
+        }
+
+        @Override
+        public int targetSdk() {
+            return resolvedTargetSdk();
+        }
+
+        @Override
+        public int versionCode() {
+            return versionCode;
+        }
+
+        @Override
+        public String versionName() {
+            return resolvedVersionName();
+        }
+
+        @Override
+        public String manifestMergerVersion() {
+            return manifestMergerVersion;
+        }
+
+        @Override
+        public String bundletoolVersion() {
+            return bundletoolVersion;
+        }
+
+        @Override
+        public Tools tools() {
+            return AndroidKBean.this.tools();
+        }
+
+        @Override
+        public Dexer dexer() {
+            return new Dexer(tools(), r8Version, androidJar(), minSdk);
+        }
+
+        @Override
+        public Signing signing() {
+            return new Signing(tools(), apksigVersion);
+        }
+
+        @Override
+        public Path keystore() {
+            return Signing.debugKeystore();
         }
     }
 
     private String requiredNamespace() {
         if (JkUtilsString.isBlank(namespace)) {
             throw new IllegalStateException("No namespace set. Add '@android.namespace=<package>' to "
-                    + "jeka.properties, e.g. '@android.namespace=com.example.mylib'.");
+                    + "jeka.properties, e.g. '@android.namespace=com.example.myapp'.");
         }
         return namespace.trim();
+    }
+
+    private String resolvedApplicationId() {
+        return JkUtilsString.isBlank(applicationId) ? requiredNamespace() : applicationId.trim();
+    }
+
+    private int resolvedTargetSdk() {
+        if (targetSdk != null) {
+            return targetSdk;
+        }
+        String major = compileSdk.trim().split("[.-]")[0];
+        try {
+            return Integer.parseInt(major);
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException("Cannot compute the target SDK from @android.compileSdk=" + compileSdk
+                    + ": set '@android.targetSdk'.");
+        }
+    }
+
+    private String resolvedVersionName() {
+        if (!JkUtilsString.isBlank(versionName)) {
+            return versionName.trim();
+        }
+        JkVersion version = projectKBean.project.getVersion();
+        return version.isUnspecified() ? "1.0" : version.getValue();
     }
 
     private JkAndroidSdk sdk() {
@@ -203,6 +464,14 @@ public class AndroidKBean extends KBean {
 
     private Path androidJar() {
         return sdk().getAndroidJar(compileSdk);
+    }
+
+    private Adb adb() {
+        return new Adb(sdk().getAdb());
+    }
+
+    private Tools tools() {
+        return new Tools(projectKBean.project.dependencyResolver.getRepos());
     }
 
     private synchronized Aapt2 aapt2() {

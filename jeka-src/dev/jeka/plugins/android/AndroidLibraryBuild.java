@@ -6,7 +6,6 @@ import dev.jeka.core.api.system.JkLog;
 import dev.jeka.core.api.utils.JkUtilsPath;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,7 +14,6 @@ import java.security.MessageDigest;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /**
@@ -26,6 +24,9 @@ final class AndroidLibraryBuild {
 
     static final String R_SOURCES_DIR_NAME = "android-r";
 
+    // Changed when the plugin generates different files from the same inputs, so that they are generated again
+    static final String OUTPUT_FORMAT = "2";
+
     private static final String AAR_METADATA = """
             aarFormatVersion=1.0
             aarMetadataVersion=1.0
@@ -33,9 +34,6 @@ final class AndroidLibraryBuild {
             minCompileSdkExtension=0
             minAndroidGradlePluginVersion=1.0.0
             """;
-
-    // Fixed time, so that the same inputs give the same AAR
-    private static final long ZIP_ENTRY_TIME = 315532800000L + 2000L;  // 1980-01-01T00:00:02Z
 
     private final JkProject project;
 
@@ -169,6 +167,7 @@ final class AndroidLibraryBuild {
 
     private String resourcesFingerprint(List<AarArchive> aars, Path androidJar) {
         StringBuilder sb = new StringBuilder();
+        sb.append("format=").append(AndroidLibraryBuild.OUTPUT_FORMAT).append('\n');
         sb.append("namespace=").append(settings.namespace()).append('\n');
         sb.append("minSdk=").append(settings.minSdk()).append('\n');
         sb.append("android.jar=").append(androidJar).append('\n');
@@ -192,15 +191,15 @@ final class AndroidLibraryBuild {
         Path classesJar = workDir().resolve("classes.jar");
         writeClassesJar(classDir, rPackagePaths, classesJar);
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(target))) {
-            putFile(zip, "AndroidManifest.xml", processedManifest());
-            putFile(zip, "classes.jar", classesJar);
-            putFile(zip, "R.txt", rTxt());
-            putBytes(zip, "META-INF/com/android/build/gradle/aar-metadata.properties",
-                    AAR_METADATA.getBytes(StandardCharsets.UTF_8));
-            putDir(zip, "res", resDir());
-            putDir(zip, "assets", assetsDir());
+            Zips.putFile(zip, "AndroidManifest.xml", processedManifest());
+            Zips.putFile(zip, "classes.jar", classesJar);
+            Zips.putFile(zip, "R.txt", rTxt());
+            Zips.putBytes(zip, "META-INF/com/android/build/gradle/aar-metadata.properties",
+                    AAR_METADATA.getBytes(StandardCharsets.UTF_8), true);
+            Zips.putDir(zip, "res", resDir());
+            Zips.putDir(zip, "assets", assetsDir());
             if (Files.isRegularFile(consumerRules())) {
-                putFile(zip, "proguard.txt", consumerRules());
+                Zips.putFile(zip, "proguard.txt", consumerRules());
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -236,10 +235,10 @@ final class AndroidLibraryBuild {
         JkUtilsPath.createDirectories(target.getParent());
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(target))) {
             if (Files.isDirectory(classDir)) {
-                for (Path file : sortedFiles(classDir)) {
-                    String relativePath = classDir.relativize(file).toString().replace('\\', '/');
+                for (Path file : Zips.sortedFiles(classDir)) {
+                    String relativePath = Zips.relativePath(classDir, file);
                     if (!isRClass(relativePath, rPackagePaths)) {
-                        putFile(zip, relativePath, file);
+                        Zips.putFile(zip, relativePath, file);
                     }
                 }
             }
@@ -248,44 +247,9 @@ final class AndroidLibraryBuild {
         }
     }
 
-    private static void putDir(ZipOutputStream zip, String entryPrefix, Path dir) throws IOException {
-        if (!Files.isDirectory(dir)) {
-            return;
-        }
-        for (Path file : sortedFiles(dir)) {
-            putFile(zip, entryPrefix + "/" + dir.relativize(file).toString().replace('\\', '/'), file);
-        }
-    }
-
-    private static List<Path> sortedFiles(Path dir) throws IOException {
-        try (Stream<Path> files = Files.walk(dir)) {
-            return files.filter(Files::isRegularFile)
-                    .sorted(Comparator.comparing(path -> dir.relativize(path).toString().replace('\\', '/')))
-                    .toList();
-        }
-    }
-
-    private static void putFile(ZipOutputStream zip, String name, Path file) throws IOException {
-        ZipEntry entry = new ZipEntry(name);
-        entry.setTime(ZIP_ENTRY_TIME);
-        zip.putNextEntry(entry);
-        try (OutputStream out = new NonClosingOutputStream(zip)) {
-            Files.copy(file, out);
-        }
-        zip.closeEntry();
-    }
-
-    private static void putBytes(ZipOutputStream zip, String name, byte[] bytes) throws IOException {
-        ZipEntry entry = new ZipEntry(name);
-        entry.setTime(ZIP_ENTRY_TIME);
-        zip.putNextEntry(entry);
-        zip.write(bytes);
-        zip.closeEntry();
-    }
-
     // ----------------------------------- Utils -------------------------------------------------
 
-    private static boolean hasFiles(Path dir) {
+    static boolean hasFiles(Path dir) {
         if (!Files.isDirectory(dir)) {
             return false;
         }
@@ -296,7 +260,7 @@ final class AndroidLibraryBuild {
         }
     }
 
-    private static String readQuietly(Path file) {
+    static String readQuietly(Path file) {
         try {
             return Files.isRegularFile(file) ? Files.readString(file) : null;
         } catch (IOException e) {
@@ -304,7 +268,7 @@ final class AndroidLibraryBuild {
         }
     }
 
-    private static void writeQuietly(Path file, String content) {
+    static void writeQuietly(Path file, String content) {
         try {
             Files.writeString(file, content);
         } catch (IOException e) {
@@ -312,29 +276,12 @@ final class AndroidLibraryBuild {
         }
     }
 
-    private static String sha256(String text) {
+    static String sha256(String text) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
-        }
-    }
-
-    private static final class NonClosingOutputStream extends java.io.FilterOutputStream {
-
-        NonClosingOutputStream(OutputStream out) {
-            super(out);
-        }
-
-        @Override
-        public void write(byte[] b, int off, int len) throws IOException {
-            out.write(b, off, len);
-        }
-
-        @Override
-        public void close() throws IOException {
-            flush();
         }
     }
 
