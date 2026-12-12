@@ -289,7 +289,7 @@ Run the `jeka` commands from the IDE's terminal or run configurations, and sync 
 dependencies or the resources' ids.
 
 The IDE sees the project as a plain Java or Kotlin one: there is no layout editor, no Compose preview pane and no
-Android run configuration, which come with Android Studio's Gradle support. Use `android: run`, `android: previews`
+Android run configuration, which come with Android Studio's Gradle support. Use `android: run`, `android: preview`
 and `android: screenshot` instead.
 
 ## Layout
