@@ -76,6 +76,8 @@ jeka android: install               # installs the APK
 jeka android: logcat                # prints the last log lines of the app
 jeka android: screenshot            # saves a screenshot in jeka-output/android/screenshots/ and prints its path
 jeka android: preview               # renders the Compose previews on the device, as PNGs and an HTML page
+jeka android: connectedTest         # runs the instrumented tests of src/androidTest/java on the device
+jeka android: lint                  # runs Android Lint
 jeka android: uiDump                # saves the views on screen as XML, prints them with the point to tap
 jeka android: input tap=540,1200    # taps, swipes (swipe=x1,y1,x2,y2), types (text=...), presses keys (key=BACK)
 jeka android: stop                  # stops the app
@@ -178,6 +180,24 @@ them with `@android.flavorDimensions=tier,env` (the first one has the highest pr
 `-D@android.flavor=paid,staging`. Without selection, the first flavor of each dimension is used. Build types also
 take `dependencies`, as `@android.debug.dependencies=androidx.compose.ui:ui-tooling:1.11.4`. `BuildConfig` gets a
 `FLAVOR` field.
+
+### Tests and quality
+
+- **Local unit tests** (`src/test/java`, `src/test/kotlin`) run on the JVM with `jeka project: test`, with
+  `android.jar` on their classpath. For Robolectric, add `org.robolectric:robolectric`, `junit:junit` and
+  `org.junit.vintage:junit-vintage-engine` to the `[test]` dependencies: the plugin writes the
+  `com/android/tools/test_config.properties` read by Robolectric (resources, merged manifest and assets of the app).
+- **Instrumented tests** (`src/androidTest/java`) run on the device with `jeka project: pack android: connectedTest`:
+  the plugin builds the test APK, with `@android.androidTestDependencies` (default `androidx.test:runner` and
+  `androidx.test.ext:junit`) pinned to the versions of the app, runs AndroidJUnitRunner, prints a line per test
+  (`PASSED`, `FAILED` with its stack, `IGNORED`) and a summary, and fails if a test fails. `testClass` selects a
+  class or a method.
+- **Visual regression**: `android: previewRecord` saves the Compose previews as reference images in
+  `src/test/previews`; `android: previewCheck` renders them again and compares them (`SAME`, `DIFFERENT` with the share
+  of pixels and a diff image, `NEW`). The status bar is frozen (demo mode) so that captures are reproducible.
+- **Android Lint**: `android: lint` checks the sources, resources and manifests of the variant, prints the text
+  report, writes an HTML one in `jeka-output/android/lint`, and fails on errors (`lintFailOnError`,
+  `lintWarningsAsErrors`).
 
 ### BuildConfig and generated resources
 
@@ -325,6 +345,9 @@ dex files; it is signed with jarsigner.
 - `minSdk` below 21 (legacy multidex) is not supported: apps with more than one dex file need API 21+.
 - Two build types only, `debug` and `release`.
 - Flavors and source sets other than `main` apply to apps; libraries use `src/main` only.
+- Instrumented tests are compiled from Java sources only (`src/androidTest/java`).
+- With View Binding, Lint reports the layouts used only through binding classes as unused (`UnusedResources`): it
+  recognizes binding classes from the Gradle model only.
 - `android.jar` is on the classpath rather than the boot classpath: Java APIs missing from Android are not reported at
   compile time.
 - No flavors, data binding, NDK, unit tests with Android stubs, lint: see the
