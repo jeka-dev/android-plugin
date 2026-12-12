@@ -1,0 +1,2 @@
+# Referenced at app/jeka-output/android/merged-manifest/AndroidManifest.xml:12
+-keep class com.example.dynamic.MainActivity { <init>(); }

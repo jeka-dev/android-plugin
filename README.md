@@ -199,6 +199,24 @@ take `dependencies`, as `@android.debug.dependencies=androidx.compose.ui:ui-tool
   report, writes an HTML one in `jeka-output/android/lint`, and fails on errors (`lintFailOnError`,
   `lintWarningsAsErrors`).
 
+### Native code, splits, modules and dynamic features
+
+- **Native code**: put a `CMakeLists.txt` in `src/main/cpp` (or an `Android.mk` in `src/main/jni` for ndk-build). The
+  NDK (`@android.ndkVersion`) and CMake (`@android.cmakeVersion`) are downloaded on first use; the code is built for
+  `@android.abis` (all four by default) with `minSdk` as platform, stripped in release builds, and packaged in
+  `lib/<abi>/` of the APK, or `jni/<abi>/` of the AAR. `@android.cmakeArguments` adds CMake arguments.
+- **Splits**: `@android.abiSplits=true` also creates an APK per ABI (`<module>-arm64-v8a.apk`),
+  `@android.densitySplits=true` an APK per density (`<module>-xxhdpi.apk`), next to the universal one. Give them
+  distinct version codes before publishing them.
+- **Multi-module projects**: a module depends on another with its relative path in `jeka.project.deps`, as
+  `../lib`: the AAR of the library is built first, and its code, resources and manifest go in the app. Run the
+  build from the parent directory, whose `jeka.properties` lists the modules with `_jeka.child-bases=lib, app`
+  (and disables its own KBeans with `_@project=off` and `_@android=off`).
+- **Dynamic features**: a module with `@android.type=FEATURE` and `@android.baseModule=../app` holds a feature, with
+  `<dist:module>` in its manifest. The app lists them with `@android.dynamicFeatures=../feature`, and
+  `android: bundle`, run from the parent directory, puts them in its bundle. `android: installBundle` installs the
+  bundle on the device as Google Play would.
+
 ### BuildConfig and generated resources
 
 ```properties
@@ -288,6 +306,11 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.coreLibraryDesugaring` | `false` | Desugars the Java library APIs (java.time...) for older Android versions. |
 | `@android.tap`, `swipe`, `text`, `key` | | What `android: input` sends. |
 | `@android.previewFilter` | | Renders only the previews whose function name contains this text. |
+| `@android.abis` | the four ABIs | ABIs of the native code. |
+| `@android.ndkVersion`, `@android.cmakeVersion` | `30.0.16248370`, `3.31.0` | Versions of the NDK and of CMake. |
+| `@android.abiSplits`, `@android.densitySplits` | `false` | Creates an APK per ABI, per density. |
+| `@android.baseModule` | | Base app of a `FEATURE` module. |
+| `@android.dynamicFeatures` | | Dynamic feature modules of an app. |
 | `@android.emulatorApi` | `36` | API level of the system image of `android: emulator`. |
 | `@android.emulatorImage` | `default` | Kind of system image: `default` (AOSP), `google_apis`, `google_apis_playstore`. |
 | `@android.namespace` | | Package of the `R` class, and of the classes named relatively in the manifest. Required. |
@@ -346,6 +369,9 @@ dex files; it is signed with jarsigner.
 - Two build types only, `debug` and `release`.
 - Flavors and source sets other than `main` apply to apps; libraries use `src/main` only.
 - Instrumented tests are compiled from Java sources only (`src/androidTest/java`).
+- Dynamic features: their own dependencies (besides those of the base app) are not supported; build and bundle them
+  from the parent directory. On-demand delivery works through Google Play only; locally, `installBundle` installs
+  the install-time features, which bundletool merges into the base APK.
 - With View Binding, Lint reports the layouts used only through binding classes as unused (`UnusedResources`): it
   recognizes binding classes from the Gradle model only.
 - `android.jar` is on the classpath rather than the boot classpath: Java APIs missing from Android are not reported at
@@ -363,6 +389,9 @@ From this repository, build the plugin first with `./jeka base: pack`, then:
   core library desugaring and a minified release build.
 - [samples/flavors](samples/flavors): an app with `free` and `paid` flavors, each with its code, resources and
   `BuildConfig` fields, and a manifest for debug builds.
+- [samples/native](samples/native): an app calling C++ code through JNI, built with CMake.
+- [samples/modules](samples/modules): an app depending on a library module of the same project.
+- [samples/dynamic](samples/dynamic): an app with a dynamic feature module, in its bundle.
 - [samples/compose](samples/compose): an app in Kotlin with Jetpack Compose and Material 3. It needs the Kotlin
   plugin of the same JeKa version.
   `cd samples/app && ../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack android: run`

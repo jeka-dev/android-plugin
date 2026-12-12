@@ -15,6 +15,7 @@ import dev.jeka.core.tool.JkDoc;
 import dev.jeka.core.tool.JkInject;
 import dev.jeka.core.tool.JkMultiValue;
 import dev.jeka.core.tool.JkPostInit;
+import dev.jeka.core.tool.JkRunbase;
 import dev.jeka.core.tool.KBean;
 import dev.jeka.core.tool.builtins.project.ProjectKBean;
 import dev.jeka.core.tool.builtins.tooling.maven.MavenKBean;
@@ -31,6 +32,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 @JkDoc("""
         Builds Android libraries (AAR) and apps (APK, AAB) without Android Studio, and drives devices.
@@ -50,7 +52,10 @@ public class AndroidKBean extends KBean {
         LIBRARY,
 
         @JkDoc("An Android application, packaged as an APK, and as an AAB with 'android: bundle'.")
-        APP
+        APP,
+
+        @JkDoc("A dynamic feature module of an app (see baseModule), packaged in the bundle of the app.")
+        FEATURE
     }
 
     /**
@@ -70,7 +75,7 @@ public class AndroidKBean extends KBean {
      */
     public static final String GOOGLE_MAVEN_URL = "https://dl.google.com/android/maven2/";
 
-    @JkDoc("Kind of Android module: LIBRARY or APP.")
+    @JkDoc("Kind of Android module: LIBRARY, APP or FEATURE.")
     public Type type = Type.LIBRARY;
 
     @JkDoc("Package of the generated R class, and of the classes named relatively in the manifest. " +
@@ -82,6 +87,13 @@ public class AndroidKBean extends KBean {
 
     @JkDoc("Build type: DEBUG or RELEASE. Each one has its options, as '@android.release.minify=true'.")
     public BuildType buildType = BuildType.DEBUG;
+
+    @JkDoc("For a FEATURE module: the directory of its base app module, relative to this one, as '../app'.")
+    public String baseModule;
+
+    @JkDoc("For an APP module: the directories of its dynamic feature modules, relative to this one, " +
+            "comma-separated, as '../feature'. They go in the bundle of the app ('android: bundle').")
+    public String dynamicFeatures;
 
     @JkDoc("Product flavors, as '@android.flavors.free.applicationIdSuffix=.free'. Each flavor has a source set, " +
             "src/<flavor>, and its options.")
@@ -124,6 +136,26 @@ public class AndroidKBean extends KBean {
 
     @JkDoc("Version of com.android.tools:desugar_jdk_libs, used with coreLibraryDesugaring.")
     public String desugarJdkLibsVersion = Desugaring.DEFAULT_VERSION;
+
+    @JkDoc("ABIs of the native code (src/main/cpp with CMake, src/main/jni with ndk-build), comma-separated.")
+    public String abis = String.join(",", NativeBuild.ALL_ABIS);
+
+    @JkDoc("Also creates an APK per ABI of the native libraries, as <module>-arm64-v8a.apk, next to the universal " +
+            "one. Give them distinct version codes before publishing them.")
+    public boolean abiSplits;
+
+    @JkDoc("Also creates an APK per screen density, as <module>-xxhdpi.apk, keeping the drawables of the closest " +
+            "density, next to the universal one.")
+    public boolean densitySplits;
+
+    @JkDoc("Version of the NDK building the native code, downloaded on first use.")
+    public String ndkVersion = NativeBuild.DEFAULT_NDK_VERSION;
+
+    @JkDoc("Version of CMake building the native code, downloaded on first use.")
+    public String cmakeVersion = NativeBuild.DEFAULT_CMAKE_VERSION;
+
+    @JkDoc("Extra arguments given to CMake, separated by spaces, as '-DANDROID_STL=c++_shared'.")
+    public String cmakeArguments;
 
     @JkDoc("Version of the Android SDK platform to compile against, e.g. '36' or '36.1'.")
     public String compileSdk = "36";
@@ -267,6 +299,22 @@ public class AndroidKBean extends KBean {
         project.compilation.dependencies.modify(deps -> viewBinding
                 ? deps.and(ViewBindings.VIEWBINDING_MODULE + ":" + viewBindingVersion) : deps);
 
+        if (type == Type.FEATURE) {
+            FeatureBuild build = new FeatureBuild(project, new Settings());
+            project.compilation.dependencies.modify(deps -> deps.andFiles(baseClasspath()));
+            project.compilation.addSourceGenerator(AndroidLibraryBuild.R_SOURCES_DIR_NAME,
+                    (Path dir) -> build.generateResources(dir, base()));
+            mainArtifactSet = MainArtifact.setExtension(project.pack, "zip");
+            Consumer<Path> moduleMaker = target -> build.createModule(target, new Settings().dexer(),
+                    buildTypeOptions().debuggable);
+            if (mainArtifactSet) {
+                project.pack.setJarMaker(moduleMaker);
+            } else {
+                project.pack.actions.replaceOrAppend(JkProjectPackaging.CREATE_JAR_ACTION,
+                        () -> moduleMaker.accept(build.moduleZip()));
+            }
+            return;
+        }
         if (type == Type.APP) {
             AndroidAppBuild build = appBuild(project);
             project.compilation.addSourceGenerator(AndroidLibraryBuild.R_SOURCES_DIR_NAME, build::generateResources);
@@ -384,10 +432,54 @@ public class AndroidKBean extends KBean {
 
     @JkDoc("Builds the Android App Bundle (AAB) of the app, signed with the key of the build type, and prints its path.")
     public void bundle() {
+        if (type == Type.FEATURE) {
+            System.out.println("The feature " + getBaseDir().getFileName() + " goes in the bundle of its base app, "
+                    + baseModule + ".");
+            return;
+        }
         AndroidAppBuild build = requireApp("bundle");
         projectKBean.project.compilation.runIfNeeded();
         build.createBundle(build.bundlePath());
         System.out.println("Bundle: " + build.bundlePath());
+    }
+
+    @JkDoc("Installs the bundle built by 'android: bundle' on the device, as Google Play would: bundletool builds " +
+            "the APKs for the device (base, dynamic features installed at install time, splits) and installs them.")
+    public void installBundle() {
+        AndroidAppBuild build = requireApp("installBundle");
+        Path bundle = build.bundlePath();
+        if (!Files.isRegularFile(bundle)) {
+            throw new IllegalStateException("No bundle found at " + bundle + ". Build it first: "
+                    + "'jeka android: bundle installBundle'.");
+        }
+        Signing.SigningConfig signingConfig = signingConfig();
+        if (signingConfig == null) {
+            signingConfig = Signing.SigningConfig.debug();
+        }
+        Adb adb = adb();
+        String serial = adb.selectDevice(device);
+        Path apks = projectKBean.project.getOutputDir().resolve("android/" + bundle.getFileName() + ".apks");
+        Path passwordFile = projectKBean.project.getOutputDir().resolve("android/bundletool-password.txt");
+        try {
+            Files.writeString(passwordFile, signingConfig.storePassword());
+            Path keyPasswordFile = passwordFile.resolveSibling("bundletool-key-password.txt");
+            Files.writeString(keyPasswordFile, signingConfig.keyPassword());
+            Tools tools = tools();
+            String bundletool = Tools.BUNDLETOOL + ":" + bundletoolVersion;
+            tools.runJava(bundletool, "com.android.tools.build.bundletool.BundleToolMain", List.of("build-apks",
+                    "--bundle=" + bundle, "--output=" + apks, "--overwrite",
+                    "--aapt2=" + aapt2().executable(),
+                    "--ks=" + signingConfig.keystore(), "--ks-key-alias=" + signingConfig.keyAlias(),
+                    "--ks-pass=file:" + passwordFile, "--key-pass=file:" + keyPasswordFile));
+            tools.runJava(bundletool, "com.android.tools.build.bundletool.BundleToolMain", List.of("install-apks",
+                    "--apks=" + apks, "--adb=" + sdk().getAdb(), "--device-id=" + serial));
+            JkUtilsPath.deleteIfExists(keyPasswordFile);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } finally {
+            JkUtilsPath.deleteIfExists(passwordFile);
+        }
+        System.out.println("Installed " + bundle.getFileName() + " on " + serial);
     }
 
     @JkDoc("Lists the connected devices and emulators: serial, state and model.")
@@ -815,6 +907,47 @@ public class AndroidKBean extends KBean {
         }
 
         @Override
+        public Map<String, Path> featureModules() {
+            Map<String, Path> result = new LinkedHashMap<>();
+            if (JkUtilsString.isBlank(dynamicFeatures)) {
+                return result;
+            }
+            for (String dir : dynamicFeatures.split(",")) {
+                if (dir.isBlank()) {
+                    continue;
+                }
+                JkRunbase featureRunbase = getRunbase().findRunbase(dir.trim());
+                if (featureRunbase == null) {
+                    throw new IllegalStateException("Dynamic feature module '" + dir.trim() + "' not found: run "
+                            + "the build from the parent directory, whose _jeka.child-bases lists the app and its "
+                            + "features.");
+                }
+                JkProject featureProject = featureRunbase.load(ProjectKBean.class).project;
+                featureProject.pack.run();
+                result.put(featureProject.getBaseDir().getFileName().toString(),
+                        featureProject.artifactLocator.getArtifactPath("", "zip"));
+            }
+            return result;
+        }
+
+        @Override
+        public boolean abiSplits() {
+            return abiSplits;
+        }
+
+        @Override
+        public boolean densitySplits() {
+            return densitySplits;
+        }
+
+        @Override
+        public NativeBuild.Options nativeOptions() {
+            return new NativeBuild.Options(sdk(), ndkVersion.trim(), cmakeVersion.trim(), abiList(), resolvedMinSdk(),
+                    buildTypeOptions().debuggable,
+                    JkUtilsString.isBlank(cmakeArguments) ? List.of() : List.of(cmakeArguments.trim().split("\\s+")));
+        }
+
+        @Override
         public Path androidJar() {
             return AndroidKBean.this.androidJar();
         }
@@ -1016,6 +1149,42 @@ public class AndroidKBean extends KBean {
         String suffix = buildTypeOptions().applicationIdSuffix;
         return base + variant().flavorSuffix(options -> options.applicationIdSuffix)
                 + (JkUtilsString.isBlank(suffix) ? "" : suffix.trim());
+    }
+
+    // The base app of a FEATURE module, compiled, as loaded in the multi-module build
+    private FeatureBuild.Base base() {
+        JkRunbase baseRunbase = baseRunbase();
+        AndroidKBean baseAndroid = baseRunbase.load(AndroidKBean.class);
+        JkProject baseProject = baseRunbase.load(ProjectKBean.class).project;
+        baseProject.compilation.runIfNeeded();
+        return new FeatureBuild.Base(baseAndroid.resolvedApplicationId(), baseAndroid.resolvedVersionCode(),
+                baseAndroid.resolvedVersionName(), baseAndroid.appBuild(baseProject).binaryResources(),
+                baseProject.compilation.layout.resolveClassDir());
+    }
+
+    // The classes and the dependencies of the base app, to compile a FEATURE module against
+    private List<Path> baseClasspath() {
+        JkProject baseProject = baseRunbase().load(ProjectKBean.class).project;
+        List<Path> result = new ArrayList<>();
+        result.add(baseProject.compilation.layout.resolveClassDir());
+        result.addAll(baseProject.compilation.resolveDependenciesAsFiles());
+        return result;
+    }
+
+    private JkRunbase baseRunbase() {
+        if (JkUtilsString.isBlank(baseModule)) {
+            throw new IllegalStateException("A FEATURE module needs its base app: set '@android.baseModule=../app'.");
+        }
+        JkRunbase result = getRunbase().findRunbase(baseModule.trim());
+        if (result == null) {
+            throw new IllegalStateException("Base module '" + baseModule.trim() + "' not found: run the build "
+                    + "from the parent directory, whose _jeka.child-bases lists the app and its features.");
+        }
+        return result;
+    }
+
+    private List<String> abiList() {
+        return java.util.Arrays.stream(abis.split(",")).map(String::trim).filter(abi -> !abi.isEmpty()).toList();
     }
 
     private int resolvedMinSdk() {

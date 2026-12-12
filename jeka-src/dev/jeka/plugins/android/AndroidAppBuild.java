@@ -75,6 +75,11 @@ final class AndroidAppBuild {
         return project.artifactLocator.getArtifactPath("", "aab");
     }
 
+    // The resources linked in binary format, against which the dynamic features link theirs
+    Path binaryResources() {
+        return linkedResources();
+    }
+
     private Path linkedResources() {
         return workDir().resolve("resources.ap_");
     }
@@ -401,6 +406,16 @@ final class AndroidAppBuild {
         return path.toAbsolutePath().toString().replace("\\", "\\\\").replace(":", "\\:");
     }
 
+    // ----------------------------------- Native code -------------------------------------------
+
+    private Map<String, List<Path>> nativeLibs = Map.of();
+
+    // Builds the native code of the app, if any
+    private void buildNativeCode() {
+        NativeBuild.Options options = settings.nativeOptions();
+        nativeLibs = new NativeBuild(project.getBaseDir(), workDir()).build(options);
+    }
+
     // ----------------------------------- Dex ---------------------------------------------------
 
     private List<Path> dexFiles = List.of();
@@ -489,6 +504,7 @@ final class AndroidAppBuild {
                     + ": compile the project first.");
         }
         Signing.SigningConfig signingConfig = settings.signingConfig();
+        buildNativeCode();
         Path fingerprintFile = workDir().resolve("apk-fingerprint.txt");
         String fingerprint = apkFingerprint(target, signingConfig);
         if (Files.isRegularFile(target) && fingerprint.equals(AndroidLibraryBuild.readQuietly(fingerprintFile))) {
@@ -510,18 +526,7 @@ final class AndroidAppBuild {
         Path apkResources = resources;
         Path unsigned = signingConfig == null ? target : workDir().resolve("unsigned.apk");
         JkUtilsPath.createDirectories(target.getParent());
-        task("package-apk", () -> {
-            try (ApkZipWriter zip = new ApkZipWriter(unsigned)) {
-                copyEntries(apkResources, zip, name -> name);
-                for (int i = 0; i < dexFiles.size(); i++) {
-                    zip.put(dexName(i), Files.readAllBytes(dexFiles.get(i)), true);
-                }
-                addNativeLibs(zip, "lib");
-                addJavaResources(zip, "");
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        });
+        task("package-apk", () -> writeApk(unsigned, apkResources, null));
         if (signingConfig == null) {
             JkLog.warn("The APK is not signed: no keystore set for the %s build type. Set "
                     + "@android.%s.keystore, storePassword and keyAlias to sign it.", settings.buildTypeName(),
@@ -530,9 +535,112 @@ final class AndroidAppBuild {
             task("sign-apk", () -> settings.signing().signApk(unsigned, target, signingConfig, settings.minSdk()));
             JkUtilsPath.deleteIfExists(unsigned);
         }
+        if (settings.abiSplits() || settings.densitySplits()) {
+            task("split-apks", () -> createSplits(target, apkResources, signingConfig));
+        }
         AndroidLibraryBuild.writeQuietly(fingerprintFile, fingerprint);
         JkLog.info("APK (%s%s) created at %s", settings.buildTypeName(), signingConfig == null ? ", unsigned" : "",
                 target);
+    }
+
+    static final List<String> DENSITIES = List.of("ldpi", "mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi");
+
+    // Writes an APK with the specified resources, and the native libraries of all ABIs or of one only
+    private void writeApk(Path target, Path resources, String abi) {
+        try (ApkZipWriter zip = new ApkZipWriter(target)) {
+            copyEntries(resources, zip, name -> name);
+            for (int i = 0; i < dexFiles.size(); i++) {
+                zip.put(dexName(i), Files.readAllBytes(dexFiles.get(i)), true);
+            }
+            addNativeLibs(zip, "lib", abi);
+            addJavaResources(zip, "");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * The split APKs: one per ABI of the native libraries and/or per density, as app-arm64-v8a.apk,
+     * app-xxhdpi.apk or app-xxhdpi-arm64-v8a.apk, next to the universal one.
+     */
+    List<Path> splitApkPaths() {
+        List<Path> result = new ArrayList<>();
+        for (String[] split : splits()) {
+            result.add(splitPath(split[0], split[1]));
+        }
+        return result;
+    }
+
+    private List<String[]> splits() {
+        List<String> densities = new ArrayList<>();
+        if (settings.densitySplits()) {
+            densities.addAll(DENSITIES);
+        } else {
+            densities.add(null);
+        }
+        List<String> abis = new ArrayList<>();
+        if (settings.abiSplits()) {
+            Set<String> withLibs = new TreeSet<>(nativeLibs.keySet());
+            for (AarArchive aar : aars()) {
+                Path jni = aar.getDir().resolve("jni");
+                if (Files.isDirectory(jni)) {
+                    try (Stream<Path> dirs = Files.list(jni)) {
+                        dirs.filter(Files::isDirectory).forEach(dir -> withLibs.add(dir.getFileName().toString()));
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }
+            }
+            abis.addAll(withLibs);
+        }
+        if (abis.isEmpty()) {
+            abis.add(null);
+        }
+        List<String[]> result = new ArrayList<>();
+        for (String density : densities) {
+            for (String abi : abis) {
+                if (density != null || abi != null) {
+                    result.add(new String[] {density, abi});
+                }
+            }
+        }
+        return result;
+    }
+
+    private Path splitPath(String density, String abi) {
+        String name = apkPath().getFileName().toString().replaceFirst("\\.apk$", "");
+        String suffix = (density == null ? "" : "-" + density) + (abi == null ? "" : "-" + abi);
+        return apkPath().resolveSibling(name + suffix + ".apk");
+    }
+
+    private void createSplits(Path universal, Path universalResources, Signing.SigningConfig signingConfig) {
+        Map<String, Path> densityResources = new HashMap<>();
+        for (String[] split : splits()) {
+            String density = split[0];
+            String abi = split[1];
+            Path resources = universalResources;
+            if (density != null) {
+                resources = densityResources.computeIfAbsent(density, this::linkForDensity);
+            }
+            Path target = splitPath(density, abi);
+            Path unsigned = workDir().resolve("unsigned-split.apk");
+            writeApk(signingConfig == null ? target : unsigned, resources, abi);
+            if (signingConfig != null) {
+                settings.signing().signApk(unsigned, target, signingConfig, settings.minSdk());
+                JkUtilsPath.deleteIfExists(unsigned);
+            }
+            JkLog.info("Split APK created at %s", target);
+        }
+    }
+
+    // Links the resources keeping only the drawables of the closest density, with the ids of the universal APK
+    private Path linkForDensity(String density) {
+        Path target = workDir().resolve("resources-" + density + ".ap_");
+        List<String> args = linkArgs(settings.aapt2(), aars(), settings.androidJar());
+        args.addAll(List.of("--preferred-density", density, "--stable-ids", stableIds().toString(),
+                "-o", target.toString()));
+        settings.aapt2().link(args);
+        return target;
     }
 
     // Everything the APK is made of: the classes, the linked resources, the dependencies and the build type
@@ -546,6 +654,7 @@ final class AndroidAppBuild {
         sb.append("minify=").append(buildType.minify).append('\n');
         sb.append("shrinkResources=").append(buildType.shrinkResources).append('\n');
         sb.append("minSdk=").append(settings.minSdk()).append('\n');
+        sb.append("splits=").append(settings.abiSplits()).append(',').append(settings.densitySplits()).append('\n');
         sb.append("signing=").append(signingConfig == null ? "none" : signingConfig + "|"
                 + fileStamp(signingConfig.keystore())).append('\n');
         sb.append("dexer=").append(settings.dexer().version()).append('\n');
@@ -558,6 +667,8 @@ final class AndroidAppBuild {
             }
         }
         runtimeClasspath().forEach(path -> sb.append("dep=").append(fileStamp(path)).append('\n'));
+        nativeLibs.forEach((abi, libs) -> libs.forEach(lib -> sb.append("native=").append(abi).append('/')
+                .append(fileStamp(lib)).append('\n')));
         return AndroidLibraryBuild.sha256(sb.toString());
     }
 
@@ -575,13 +686,30 @@ final class AndroidAppBuild {
 
     // Native libraries of the AAR dependencies (jni/<abi>/*.so), stored uncompressed to be loaded from the APK
     private void addNativeLibs(ApkZipWriter zip, String prefix) throws IOException {
+        addNativeLibs(zip, prefix, null);
+    }
+
+    // The native libraries of all ABIs, or of the specified one only
+    private void addNativeLibs(ApkZipWriter zip, String prefix, String onlyAbi) throws IOException {
+        // Those of the project first: they win over those of the AARs
+        for (Map.Entry<String, List<Path>> entry : nativeLibs.entrySet()) {
+            if (onlyAbi != null && !onlyAbi.equals(entry.getKey())) {
+                continue;
+            }
+            for (Path lib : entry.getValue()) {
+                zip.put(prefix + "/" + entry.getKey() + "/" + lib.getFileName(), Files.readAllBytes(lib), false);
+            }
+        }
         for (AarArchive aar : aars()) {
             Path jni = aar.getDir().resolve("jni");
             if (!Files.isDirectory(jni)) {
                 continue;
             }
             for (Path file : Zips.sortedFiles(jni)) {
-                zip.put(prefix + "/" + Zips.relativePath(jni, file), Files.readAllBytes(file), false);
+                String relativePath = Zips.relativePath(jni, file);
+                if (onlyAbi == null || relativePath.startsWith(onlyAbi + "/")) {
+                    zip.put(prefix + "/" + relativePath, Files.readAllBytes(file), false);
+                }
             }
         }
     }
@@ -688,6 +816,7 @@ final class AndroidAppBuild {
             throw new IllegalStateException("No linked resources found in " + workDir()
                     + ": compile the project first.");
         }
+        buildNativeCode();
         Path protoResources = task("link-proto-resources", this::linkProtoResources);
         if (shrinkResources()) {
             Path shrunkProto = workDir().resolve("resources-proto-shrunk.ap_");
@@ -713,9 +842,22 @@ final class AndroidAppBuild {
         }
         JkUtilsPath.createDirectories(target.getParent());
         JkUtilsPath.deleteIfExists(target);
+        // The dynamic feature modules, named after their split
+        List<String> modules = new ArrayList<>(List.of(module.toString()));
+        Path featuresDir = workDir().resolve("feature-modules");
+        for (Map.Entry<String, Path> feature : settings.featureModules().entrySet()) {
+            Path copy = featuresDir.resolve(feature.getKey() + ".zip");
+            JkUtilsPath.createDirectories(featuresDir);
+            try {
+                Files.copy(feature.getValue(), copy, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            modules.add(copy.toString());
+        }
         settings.tools().runJava(Tools.BUNDLETOOL + ":" + settings.bundletoolVersion(),
                 "com.android.tools.build.bundletool.BundleToolMain",
-                List.of("build-bundle", "--modules=" + module, "--output=" + target));
+                List.of("build-bundle", "--modules=" + String.join(",", modules), "--output=" + target));
         Signing.SigningConfig signingConfig = settings.signingConfig();
         if (signingConfig == null) {
             JkLog.warn("The bundle is not signed: no keystore set for the %s build type.", settings.buildTypeName());
@@ -799,6 +941,17 @@ final class AndroidAppBuild {
          * The version of desugar_jdk_libs, or null without core library desugaring.
          */
         String desugaring();
+
+        NativeBuild.Options nativeOptions();
+
+        /**
+         * The modules of the dynamic features, built, by split name.
+         */
+        Map<String, Path> featureModules();
+
+        boolean abiSplits();
+
+        boolean densitySplits();
     }
 
 }

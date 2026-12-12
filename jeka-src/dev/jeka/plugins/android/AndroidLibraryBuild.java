@@ -199,6 +199,14 @@ final class AndroidLibraryBuild {
                     AAR_METADATA.getBytes(StandardCharsets.UTF_8), true);
             Zips.putDir(zip, "res", resDir());
             Zips.putDir(zip, "assets", assetsDir());
+            // Native libraries of the library, built with the NDK
+            Map<String, List<Path>> nativeLibs = new NativeBuild(project.getBaseDir(), workDir())
+                    .build(settings.nativeOptions());
+            for (Map.Entry<String, List<Path>> entry : nativeLibs.entrySet()) {
+                for (Path lib : entry.getValue()) {
+                    Zips.putFile(zip, "jni/" + entry.getKey() + "/" + lib.getFileName(), lib);
+                }
+            }
             if (Files.isRegularFile(consumerRules())) {
                 Zips.putFile(zip, "proguard.txt", consumerRules());
             }
@@ -296,6 +304,8 @@ final class AndroidLibraryBuild {
         int minSdk();
 
         String compileSdk();
+
+        NativeBuild.Options nativeOptions();
 
         Path androidJar();
 

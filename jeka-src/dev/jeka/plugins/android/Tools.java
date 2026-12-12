@@ -30,6 +30,8 @@ final class Tools {
 
     static final String BUNDLETOOL = "com.android.tools.build:bundletool";
 
+    private static final String KOTLIN_STDLIB = "org.jetbrains.kotlin:kotlin-stdlib:2.2.21";
+
     private static final Map<String, List<Path>> CLASSPATHS = new ConcurrentHashMap<>();
 
     private static final Map<String, ClassLoader> CLASS_LOADERS = new ConcurrentHashMap<>();
@@ -44,8 +46,14 @@ final class Tools {
      * Returns the jars of the specified module and of its dependencies, downloading them if needed.
      */
     List<Path> classpath(String coordinate) {
-        return CLASSPATHS.computeIfAbsent(coordinate, key -> JkDependencyResolver.of(repos)
-                .resolveFiles(JkDependencySet.of().and(key)));
+        return CLASSPATHS.computeIfAbsent(coordinate, key -> {
+            JkDependencySet deps = JkDependencySet.of().and(key);
+            // bundletool uses the Kotlin standard library (to install APKs), missing from its POM
+            if (key.startsWith(BUNDLETOOL + ":")) {
+                deps = deps.and(KOTLIN_STDLIB);
+            }
+            return JkDependencyResolver.of(repos).resolveFiles(deps);
+        });
     }
 
     /**

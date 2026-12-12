@@ -1,9 +1,12 @@
 package dev.jeka.plugins.android;
 
+import dev.jeka.core.api.depmanagement.JkFileSystemDependency;
 import dev.jeka.core.api.depmanagement.resolution.JkResolveResult;
 import dev.jeka.core.api.depmanagement.resolution.JkResolvedDependencyNode;
+import dev.jeka.core.api.depmanagement.resolution.JkResolvedDependencyNode.JkFileNodeInfo;
 import dev.jeka.core.api.depmanagement.resolution.JkResolvedDependencyNode.JkModuleNodeInfo;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
@@ -34,7 +37,24 @@ final class AarDependencies {
         List<JkResolvedDependencyNode> children = node.getChildren().stream()
                 .map(AarDependencies::withAarsExtracted)
                 .toList();
+        if (node.getNodeInfo() == null) {
+            return JkResolvedDependencyNode.ofRoot(new ArrayList<>(children));
+        }
         if (!node.isModuleNode()) {
+            // A file dependency, as the aar of a library module of the same project
+            if (node.getNodeInfo() instanceof JkFileNodeInfo fileInfo
+                    && fileInfo.getFiles().stream().anyMatch(AarArchive::isAar)) {
+                List<Path> newFiles = new ArrayList<>();
+                for (Path file : fileInfo.getFiles()) {
+                    if (AarArchive.isAar(file) && Files.isRegularFile(file)) {
+                        newFiles.addAll(AarArchive.extract(file).jars());
+                    } else {
+                        newFiles.add(file);
+                    }
+                }
+                return JkResolvedDependencyNode.ofFileDep(JkFileNodeInfo.of(fileInfo.getDeclaredConfigurations(),
+                        JkFileSystemDependency.of(newFiles)));
+            }
             return node;
         }
         JkModuleNodeInfo info = node.getModuleNodeInfo();
