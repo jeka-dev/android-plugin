@@ -74,6 +74,8 @@ jeka project: pack android: run     # builds, installs and starts the app
 jeka android: install               # installs the APK
 jeka android: logcat                # prints the last log lines of the app
 jeka android: screenshot            # saves a screenshot in jeka-output/android/screenshots/ and prints its path
+jeka android: uiDump                # saves the views on screen as XML, prints them with the point to tap
+jeka android: input tap=540,1200    # taps, swipes (swipe=x1,y1,x2,y2), types (text=...), presses keys (key=BACK)
 jeka android: stop                  # stops the app
 jeka android: uninstall             # uninstalls the app
 ```
@@ -122,6 +124,16 @@ androidx.compose.ui:ui-tooling-preview:1.11.4
 
 Kotlin sources go in `src/main/kotlin`. Recent AndroidX libraries need a recent `compileSdk`: the build stops and
 lists the libraries needing more than `@android.compileSdk`, read from their AAR metadata.
+
+### View Binding and core library desugaring
+
+```properties
+@android.viewBinding=true              # ActivityMainBinding for activity_main.xml, in <namespace>.databinding
+@android.coreLibraryDesugaring=true    # java.time and other recent Java APIs below their Android version
+```
+
+View Binding adds `androidx.databinding:viewbinding`; desugaring uses `com.android.tools:desugar_jdk_libs`, dexed
+once with L8 and added to the APK.
 
 ### BuildConfig and generated resources
 
@@ -205,6 +217,9 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.buildConfig` | `false` | Generates the `BuildConfig` class. |
 | `@android.buildConfigFields` | | Custom `BuildConfig` fields, as `String API_URL="https://x"; int RETRIES=3`. |
 | `@android.resValues` | | Generated resources of an app, as `string label=Hello; bool flag=true`. |
+| `@android.viewBinding` | `false` | Generates the View Binding classes. |
+| `@android.coreLibraryDesugaring` | `false` | Desugars the Java library APIs (java.time...) for older Android versions. |
+| `@android.tap`, `swipe`, `text`, `key` | | What `android: input` sends. |
 | `@android.namespace` | | Package of the `R` class, and of the classes named relatively in the manifest. Required. |
 | `@android.applicationId` | the namespace | Application id of an app. |
 | `@android.compileSdk` | `36` | Version of the SDK platform to compile against, e.g. `36`, `36.1` or `37` (found as `android-37.0`). |
@@ -255,6 +270,9 @@ dex files; it is signed with jarsigner.
 
 ## Limitations
 
+- With core library desugaring, the desugared library is not shrunk in release builds: the APK is larger than
+  with the Android Gradle plugin.
+- `minSdk` below 21 (legacy multidex) is not supported: apps with more than one dex file need API 21+.
 - Two build types only, `debug` and `release`: custom build types and flavors come with
   [phase 5](https://github.com/jeka-dev/android-plugin/issues/6).
 - `android.jar` is on the classpath rather than the boot classpath: Java APIs missing from Android are not reported at
@@ -268,8 +286,8 @@ From this repository, build the plugin first with `./jeka base: pack`, then:
 
 - [samples/library](samples/library): a small library using AppCompat.
   `cd samples/library && ../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack`
-- [samples/app](samples/app): an app with an AppCompat activity, resources, assets, `BuildConfig` and a minified
-  release build.
+- [samples/app](samples/app): an app with an AppCompat activity, resources, assets, View Binding, `BuildConfig`,
+  core library desugaring and a minified release build.
 - [samples/compose](samples/compose): an app in Kotlin with Jetpack Compose and Material 3. It needs the Kotlin
   plugin of the same JeKa version.
   `cd samples/app && ../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack android: run`

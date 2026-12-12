@@ -7,6 +7,7 @@ import dev.jeka.core.api.depmanagement.publication.JkMavenPublication;
 import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.project.JkProjectPackaging;
 import dev.jeka.core.api.system.JkInfo;
+import dev.jeka.core.api.system.JkLog;
 import dev.jeka.core.api.utils.JkUtilsPath;
 import dev.jeka.core.api.utils.JkUtilsString;
 import dev.jeka.core.tool.JkDoc;
@@ -92,6 +93,20 @@ public class AndroidKBean extends KBean {
             "The resources of src/main/res override them.")
     public String resValues;
 
+    @JkDoc("Generates a View Binding class for each layout, as ActivityMainBinding for activity_main.xml, in " +
+            "the 'databinding' sub-package of the namespace. Adds androidx.databinding:viewbinding.")
+    public boolean viewBinding;
+
+    @JkDoc("Version of androidx.databinding:viewbinding, used with viewBinding.")
+    public String viewBindingVersion = ViewBindings.DEFAULT_VERSION;
+
+    @JkDoc("Core library desugaring: lets an app use Java APIs missing from older Android versions, as " +
+            "java.time, with com.android.tools:desugar_jdk_libs.")
+    public boolean coreLibraryDesugaring;
+
+    @JkDoc("Version of com.android.tools:desugar_jdk_libs, used with coreLibraryDesugaring.")
+    public String desugarJdkLibsVersion = Desugaring.DEFAULT_VERSION;
+
     @JkDoc("Version of the Android SDK platform to compile against, e.g. '36' or '36.1'.")
     public String compileSdk = "36";
 
@@ -118,6 +133,18 @@ public class AndroidKBean extends KBean {
     @JkDoc("Serial of the device or emulator used by the device commands, as listed by 'android: devices'. " +
             "Optional when only one is connected.")
     public String device;
+
+    @JkDoc("For 'android: input': point to tap, as 'x,y'. 'android: uiDump' prints the point of each view.")
+    public String tap;
+
+    @JkDoc("For 'android: input': swipe, as 'x1,y1,x2,y2' or 'x1,y1,x2,y2,durationMs'.")
+    public String swipe;
+
+    @JkDoc("For 'android: input': text to type in the focused field.")
+    public String text;
+
+    @JkDoc("For 'android: input': key to press, as 'BACK', 'HOME', 'ENTER' or a key code.")
+    public String key;
 
     @JkDoc("Number of log lines printed by 'android: logcat'.")
     public int logcatLines = 200;
@@ -166,6 +193,9 @@ public class AndroidKBean extends KBean {
         project.pack.runtimeDependencies.modify(deps -> deps.minus(androidJar()));
 
         project.compilation.addSourceGenerator("android-buildconfig", this::generateBuildConfig);
+        project.compilation.addSourceGenerator("android-viewbinding", this::generateViewBindings);
+        project.compilation.dependencies.modify(deps -> viewBinding
+                ? deps.and(ViewBindings.VIEWBINDING_MODULE + ":" + viewBindingVersion) : deps);
 
         if (type == Type.APP) {
             AndroidAppBuild build = appBuild(project);
@@ -349,6 +379,75 @@ public class AndroidKBean extends KBean {
         System.out.println("Screenshot: " + target);
     }
 
+    @JkDoc("Saves the hierarchy of the views on the screen as XML in jeka-output/android/ui-dumps, prints its " +
+            "path, then one line per view with a text, a description, an id or clickable, with the point to tap.")
+    public void uiDump() {
+        Adb adb = adb();
+        String serial = adb.selectDevice(device);
+        String xml = adb.uiDump(serial);
+        Path target = projectKBean.project.getOutputDir().resolve("android/ui-dumps/ui-" + timestamp() + ".xml");
+        JkUtilsPath.createDirectories(target.getParent());
+        try {
+            Files.writeString(target, xml);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        System.out.println("UI dump: " + target);
+        UiDumps.summary(xml).forEach(System.out::println);
+    }
+
+    @JkDoc("Sends input to the device, in this order: tap, swipe, text, key (see these options), as " +
+            "'jeka android: input tap=540,1200 text=hello key=ENTER'.")
+    public void input() {
+        if (JkUtilsString.isBlank(tap) && JkUtilsString.isBlank(swipe) && JkUtilsString.isBlank(text)
+                && JkUtilsString.isBlank(key)) {
+            throw new IllegalStateException("Nothing to send: set tap, swipe, text or key, as "
+                    + "'jeka android: input tap=540,1200'.");
+        }
+        Adb adb = adb();
+        String serial = adb.selectDevice(device);
+        if (!JkUtilsString.isBlank(tap)) {
+            int[] point = ints("tap", tap, 2, 2);
+            adb.tap(serial, point[0], point[1]);
+            System.out.println("Tapped " + point[0] + "," + point[1]);
+        }
+        if (!JkUtilsString.isBlank(swipe)) {
+            int[] points = ints("swipe", swipe, 4, 5);
+            adb.swipe(serial, points[0], points[1], points[2], points[3], points.length == 5 ? points[4] : 300);
+            System.out.println("Swiped " + swipe.trim());
+        }
+        if (!JkUtilsString.isBlank(text)) {
+            adb.text(serial, text);
+            System.out.println("Typed " + text.length() + " characters");
+        }
+        if (!JkUtilsString.isBlank(key)) {
+            adb.key(serial, key);
+            System.out.println("Pressed " + key.trim());
+        }
+    }
+
+    static int[] ints(String name, String value, int min, int max) {
+        String[] parts = value.trim().split("\\s*,\\s*");
+        if (parts.length < min || parts.length > max) {
+            throw new IllegalArgumentException("Invalid " + name + " '" + value + "': expected " + min
+                    + (min == max ? "" : " or " + max) + " comma-separated integers.");
+        }
+        int[] result = new int[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            try {
+                result[i] = Integer.parseInt(parts[i]);
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("Invalid " + name + " '" + value + "': '" + parts[i]
+                        + "' is not an integer.");
+            }
+        }
+        return result;
+    }
+
+    private static String timestamp() {
+        return LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+    }
+
     // ----------------------------------- Internals --------------------------------------------
 
     private String installApk(AndroidAppBuild build) {
@@ -451,7 +550,8 @@ public class AndroidKBean extends KBean {
 
         @Override
         public Dexer dexer() {
-            return new Dexer(tools(), r8Version, androidJar(), minSdk);
+            return new Dexer(tools(), r8Version, androidJar(), minSdk,
+                    coreLibraryDesugaring ? new Desugaring(tools(), desugarJdkLibsVersion) : null);
         }
 
         @Override
@@ -472,6 +572,11 @@ public class AndroidKBean extends KBean {
         @Override
         public Signing.SigningConfig signingConfig() {
             return AndroidKBean.this.signingConfig();
+        }
+
+        @Override
+        public String desugaring() {
+            return coreLibraryDesugaring ? desugarJdkLibsVersion : null;
         }
 
         @Override
@@ -517,6 +622,14 @@ public class AndroidKBean extends KBean {
         String keyPassword = JkUtilsString.isBlank(options.keyPassword) ? options.storePassword : options.keyPassword;
         return new Signing.SigningConfig(getBaseDir().resolve(options.keystore.trim()), options.storePassword,
                 options.keyAlias.trim(), keyPassword);
+    }
+
+    private void generateViewBindings(Path dir) {
+        if (!viewBinding) {
+            return;
+        }
+        int count = ViewBindings.generate(getBaseDir().resolve("src/main/res"), requiredNamespace(), dir);
+        JkLog.verbose("%s View Binding classes generated.", count);
     }
 
     private void generateBuildConfig(Path dir) {

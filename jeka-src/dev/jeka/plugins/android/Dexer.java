@@ -38,15 +38,23 @@ final class Dexer {
 
     private final int minSdk;
 
-    Dexer(Tools tools, String version, Path androidJar, int minSdk) {
+    // null without core library desugaring
+    private final Desugaring desugaring;
+
+    Dexer(Tools tools, String version, Path androidJar, int minSdk, Desugaring desugaring) {
         this.tools = tools;
         this.version = version;
         this.androidJar = androidJar;
         this.minSdk = minSdk;
+        this.desugaring = desugaring;
     }
 
     String version() {
         return version;
+    }
+
+    private String desugaringSuffix() {
+        return desugaring == null ? "" : "-desugar" + desugaring.version();
     }
 
     static Path cacheDir() {
@@ -81,13 +89,16 @@ final class Dexer {
         if (minSdk < NATIVE_MULTIDEX_API) {
             dependencyDexes.forEach(path -> args.add(path.toString()));
             run(args);
-            return dexFiles(outputDir);
+            List<Path> result = new ArrayList<>(dexFiles(outputDir));
+            result.addAll(desugaredLibrary(debug));
+            return result;
         }
         run(args);
         List<Path> result = new ArrayList<>(dexFiles(outputDir));
         if (!dependencyDexes.isEmpty()) {
             result.addAll(dexFiles(mergedDependencies(dependencyDexes, debug)));
         }
+        result.addAll(desugaredLibrary(debug));
         return result;
     }
 
@@ -112,14 +123,17 @@ final class Dexer {
         args.add(classesJar.toString());
         programJars.forEach(jar -> args.add(jar.toString()));
         run("R8", args);
-        return dexFiles(outputDir);
+        List<Path> result = new ArrayList<>(dexFiles(outputDir));
+        result.addAll(desugaredLibrary(false));
+        return result;
     }
 
     // The dex files of the dependencies merged into as few files as possible, cached
     private Path mergedDependencies(List<Path> dependencyDexes, boolean debug) {
         String key = AndroidLibraryBuild.sha256(dependencyDexes.stream().map(Path::toString)
                 .reduce("", (a, b) -> a + "\n" + b)).substring(0, 16);
-        Path target = cacheDir().resolve(version).resolve("merged-" + key + "-api" + minSdk + (debug ? "-debug" : ""));
+        Path target = cacheDir().resolve(version).resolve("merged-" + key + "-api" + minSdk + (debug ? "-debug" : "")
+                + desugaringSuffix());
         if (Files.isDirectory(target)) {
             return target;
         }
@@ -166,8 +180,35 @@ final class Dexer {
     }
 
     private List<String> commonArgs(boolean debug) {
-        return List.of(debug ? "--debug" : "--release", "--min-api", Integer.toString(minSdk),
-                "--lib", androidJar.toString());
+        List<String> result = new ArrayList<>(List.of(debug ? "--debug" : "--release", "--min-api",
+                Integer.toString(minSdk), "--lib", androidJar.toString()));
+        if (desugaring != null) {
+            result.addAll(List.of("--desugared-lib", desugaring.config().toString()));
+        }
+        return result;
+    }
+
+    // The desugared library dexed by L8, cached, or nothing without core library desugaring
+    private List<Path> desugaredLibrary(boolean debug) {
+        if (desugaring == null) {
+            return List.of();
+        }
+        Path target = cacheDir().resolve(version).resolve("desugar_jdk_libs-" + desugaring.version() + "-api"
+                + minSdk + (debug ? "-debug" : ""));
+        if (!Files.isDirectory(target)) {
+            JkUtilsPath.createDirectories(target.getParent());
+            try {
+                Path temp = Files.createTempDirectory(target.getParent(), target.getFileName() + "-");
+                List<String> args = new ArrayList<>(commonArgs(debug));
+                args.addAll(List.of("--output", temp.toString()));
+                desugaring.libraryJars().forEach(jar -> args.add(jar.toString()));
+                run("L8", args);
+                moveAtomically(temp, target);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        return dexFiles(target);
     }
 
     // The other jars are needed to desugar the classes of a jar
@@ -192,7 +233,8 @@ final class Dexer {
             name = parent.getParent().getFileName() + "-" + name;
         }
         String sha1 = JkPathFile.of(jar).getChecksum("SHA-1").substring(0, 12);
-        return cacheDir().resolve(version).resolve(name + "-" + sha1 + "-api" + minSdk + (debug ? "-debug" : ""));
+        return cacheDir().resolve(version).resolve(name + "-" + sha1 + "-api" + minSdk + (debug ? "-debug" : "")
+                + desugaringSuffix());
     }
 
     private static List<Path> dexFiles(Path dir) {

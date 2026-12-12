@@ -435,6 +435,7 @@ final class AndroidAppBuild {
         sb.append("signing=").append(signingConfig == null ? "none" : signingConfig + "|"
                 + fileStamp(signingConfig.keystore())).append('\n');
         sb.append("dexer=").append(settings.dexer().version()).append('\n');
+        sb.append("desugaring=").append(settings.desugaring()).append('\n');
         sb.append("classes=").append(checksum(project.compilation.layout.resolveClassDir())).append('\n');
         sb.append("resources=").append(fileStamp(linkedResources())).append('\n');
         if (buildType.minify && buildType.proguardFiles != null) {
@@ -672,6 +673,11 @@ final class AndroidAppBuild {
         Signing.SigningConfig signingConfig();
 
         List<BuildConfigs.Field> resValues();
+
+        /**
+         * The version of desugar_jdk_libs, or null without core library desugaring.
+         */
+        String desugaring();
     }
 
 }
