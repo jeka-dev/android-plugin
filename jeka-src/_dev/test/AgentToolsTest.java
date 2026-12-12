@@ -38,6 +38,9 @@ class AgentToolsTest {
         write("layout/toolbar_bar.xml", """
                 <merge xmlns:android="http://schemas.android.com/apk/res/android">
                     <TextView android:id="@+id/label" />
+                    <FrameLayout android:id="@android:id/content" />
+                    <androidx.fragment.app.FragmentContainerView android:id="@+id/container" />
+                    <fragment android:id="@+id/old_fragment" />
                 </merge>
                 """);
         write("layout/ignored.xml", """
@@ -65,6 +68,11 @@ class AgentToolsTest {
 
         String toolbar = Files.readString(dir.resolve("ToolbarBarBinding.java"));
         assertTrue(toolbar.contains("private final android.view.View rootView;"), toolbar);
+        // A platform id is bound too
+        assertTrue(toolbar.contains("public final android.widget.FrameLayout content;"), toolbar);
+        assertTrue(toolbar.contains("content = rootView.findViewById(android.R.id.content);"), toolbar);
+        assertTrue(toolbar.contains("public final androidx.fragment.app.FragmentContainerView container;"), toolbar);
+        assertFalse(toolbar.contains("oldFragment"), toolbar);
         assertTrue(toolbar.contains("inflate(android.view.LayoutInflater inflater, android.view.ViewGroup parent)"), toolbar);
         assertFalse(Files.exists(dir.resolve("IgnoredBinding.java")));
     }

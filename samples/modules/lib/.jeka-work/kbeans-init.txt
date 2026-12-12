@@ -1,4 +1,0 @@
-#KBean init store
-#Sat Dec 12 17:16:18 CET 2026
-default=
-involved=dev.jeka.core.tool.builtins.project.ProjectKBean,dev.jeka.plugins.android.AndroidKBean

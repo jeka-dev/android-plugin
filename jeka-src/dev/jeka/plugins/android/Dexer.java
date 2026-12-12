@@ -78,6 +78,7 @@ final class Dexer {
     List<Path> dex(Path classesJar, List<Path> jars, boolean debug, Path workDir, List<Path> mainDexRules) {
         List<Path> dependencyJars = jars.stream().map(path -> path.toAbsolutePath().normalize()).distinct().toList();
         List<Path> dependencyDexes = new ArrayList<>();
+        List<Path> globals = new ArrayList<>();
         int dexed = 0;
         for (Path jar : dependencyJars) {
             Path cached = cachedDexDir(jar, debug);
@@ -86,6 +87,9 @@ final class Dexer {
                 dexed++;
             }
             dexFiles(cached).stream().filter(path -> !dependencyDexes.contains(path)).forEach(dependencyDexes::add);
+            if (Files.isRegularFile(cached.resolve(GLOBALS_FILE))) {
+                globals.add(cached.resolve(GLOBALS_FILE));
+            }
         }
         JkLog.verbose("%s dependency jars dexed, %s taken from the cache.", dexed, dependencyJars.size() - dexed);
         Path outputDir = workDir.resolve("dex");
@@ -98,6 +102,7 @@ final class Dexer {
                 mainDexRules.forEach(rules -> args.addAll(List.of("--main-dex-rules", rules.toString())));
             }
             dependencyDexes.forEach(path -> args.add(path.toString()));
+            globals.forEach(path -> args.addAll(List.of("--globals", path.toString())));
             run(args);
             List<Path> result = new ArrayList<>(dexFiles(outputDir));
             result.addAll(desugaredLibrary(debug));
@@ -106,7 +111,7 @@ final class Dexer {
         run(args);
         List<Path> result = new ArrayList<>(dexFiles(outputDir));
         if (!dependencyDexes.isEmpty()) {
-            result.addAll(dexFiles(mergedDependencies(dependencyDexes, debug)));
+            result.addAll(dexFiles(mergedDependencies(dependencyDexes, globals, debug)));
         }
         result.addAll(desugaredLibrary(debug));
         return result;
@@ -150,7 +155,7 @@ final class Dexer {
     }
 
     // The dex files of the dependencies merged into as few files as possible, cached
-    private Path mergedDependencies(List<Path> dependencyDexes, boolean debug) {
+    private Path mergedDependencies(List<Path> dependencyDexes, List<Path> globals, boolean debug) {
         String key = AndroidLibraryBuild.sha256(dependencyDexes.stream().map(Path::toString)
                 .reduce("", (a, b) -> a + "\n" + b)).substring(0, 16);
         Path target = cacheDir().resolve(version).resolve("merged-" + key + "-api" + minSdk + (debug ? "-debug" : "")
@@ -164,6 +169,8 @@ final class Dexer {
             List<String> args = new ArrayList<>(commonArgs(debug));
             args.addAll(List.of("--output", temp.toString()));
             dependencyDexes.forEach(path -> args.add(path.toString()));
+            // The classes shared by the dependencies, as the base class of the desugared records
+            globals.forEach(path -> args.addAll(List.of("--globals", path.toString())));
             run(args);
             moveAtomically(temp, target);
         } catch (IOException e) {
@@ -191,6 +198,7 @@ final class Dexer {
             Path temp = Files.createTempDirectory(parent, target.getFileName() + "-");
             List<String> args = new ArrayList<>(commonArgs(debug));
             args.add("--intermediate");
+            args.addAll(List.of("--globals-output", temp.resolve(GLOBALS_FILE).toString()));
             args.addAll(classpathArgs(classpath, jar));
             args.addAll(List.of("--output", temp.toString(), jar.toString()));
             run(args);
@@ -199,6 +207,9 @@ final class Dexer {
             throw new UncheckedIOException(e);
         }
     }
+
+    // The global synthetic classes of an intermediate dex, as RecordTag, created once when merging
+    private static final String GLOBALS_FILE = "globals.zip";
 
     private List<String> commonArgs(boolean debug) {
         List<String> result = new ArrayList<>(List.of(debug ? "--debug" : "--release", "--min-api",

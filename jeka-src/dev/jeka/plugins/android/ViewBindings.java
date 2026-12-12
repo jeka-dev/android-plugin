@@ -30,8 +30,8 @@ final class ViewBindings {
     private static final Set<String> ANDROID_VIEW_PACKAGE = Set.of("View", "ViewGroup", "ViewStub", "SurfaceView",
             "TextureView");
 
-    private static final Set<String> SKIPPED_TAGS = Set.of("requestFocus", "tag", "fragment",
-            "androidx.fragment.app.FragmentContainerView");
+    // Not views. FragmentContainerView is one, bound as by the Android Gradle plugin.
+    private static final Set<String> SKIPPED_TAGS = Set.of("requestFocus", "tag", "fragment");
 
     private ViewBindings() {
     }
@@ -164,7 +164,19 @@ final class ViewBindings {
         if (id.startsWith("@id/")) {
             return id.substring(4);
         }
+        // An id of the platform, as @android:id/content: bound too, as by the Android Gradle plugin
+        if (id.startsWith("@android:id/")) {
+            return FRAMEWORK_ID_PREFIX + id.substring(12);
+        }
         return null;
+    }
+
+    private static final String FRAMEWORK_ID_PREFIX = "android:";
+
+    // The R field of the id, as R.id.title or android.R.id.content
+    static String rField(String id) {
+        return id.startsWith(FRAMEWORK_ID_PREFIX) ? "android.R.id." + id.substring(FRAMEWORK_ID_PREFIX.length())
+                : "R.id." + id;
     }
 
     static String viewClass(Element element) {
@@ -190,7 +202,8 @@ final class ViewBindings {
     }
 
     static String fieldName(String id) {
-        return camelCase(id, false);
+        String name = id.startsWith(FRAMEWORK_ID_PREFIX) ? id.substring(FRAMEWORK_ID_PREFIX.length()) : id;
+        return camelCase(name, false);
     }
 
     private static String camelCase(String name, boolean capitalizeFirst) {
@@ -256,16 +269,16 @@ final class ViewBindings {
             boolean optional = layout.optionalIds().contains(view.id());
             if (view.includeLayout() == null) {
                 sb.append("        ").append(view.type()).append(' ').append(field)
-                        .append(" = rootView.findViewById(R.id.").append(view.id()).append(");\n");
+                        .append(" = rootView.findViewById(").append(rField(view.id())).append(");\n");
             } else {
-                sb.append("        android.view.View ").append(field).append("View = rootView.findViewById(R.id.")
-                        .append(view.id()).append(");\n");
+                sb.append("        android.view.View ").append(field).append("View = rootView.findViewById(")
+                        .append(rField(view.id())).append(");\n");
             }
             if (!optional) {
                 String checked = view.includeLayout() == null ? field : field + "View";
                 sb.append("        if (").append(checked).append(" == null) {\n")
                         .append("            throw new NullPointerException(\"Missing required view with ID: \" + ")
-                        .append("rootView.getResources().getResourceName(R.id.").append(view.id()).append("));\n")
+                        .append("rootView.getResources().getResourceName(").append(rField(view.id())).append("));\n")
                         .append("        }\n");
             }
             if (view.includeLayout() != null) {

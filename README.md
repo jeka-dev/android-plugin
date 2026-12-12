@@ -340,7 +340,8 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.flavor` | first flavors | Selected flavors, one per dimension. |
 | `@android.buildConfig` | `false` | Generates the `BuildConfig` class. |
 | `@android.buildConfigFields` | | Custom `BuildConfig` fields, as `String API_URL="https://x"; int RETRIES=3`. |
-| `@android.resValues` | | Generated resources of an app, as `string label=Hello; bool flag=true`. |
+| `@android.resValues` | | Generated resources, as `string label=Hello; bool flag=true`. A library packs them in its AAR. |
+| `@android.transitiveRClass` | `false` | The `R` class of a library also declares the resources of its dependencies, as `android.nonTransitiveRClass=false` in Gradle. |
 | `@android.viewBinding` | `false` | Generates the View Binding classes. |
 | `@android.coreLibraryDesugaring` | `false` | Desugars the Java library APIs (java.time...) for older Android versions. |
 | `@android.tap`, `swipe`, `text`, `key` | | What `android: input` sends. |
@@ -407,7 +408,8 @@ dex files; it is signed with jarsigner.
 - No Data Binding (Google recommends View Binding or Compose), and no rendering of the previews on the JVM: previews
   are rendered on a device or an emulator.
 - Two build types only, `debug` and `release`.
-- Flavors and source sets other than `main` apply to apps; libraries use `src/main` only.
+- Libraries get the Java and Kotlin sources and the dependencies of their flavors and build type, but the resources,
+  assets and manifest of `src/main` only.
 - Instrumented tests are compiled from Java sources only (`src/androidTest/java`).
 - Dynamic features: their own dependencies (besides those of the base app) are not supported; build and bundle them
   from the parent directory. On-demand delivery works through Google Play only; locally, `installBundle` installs
@@ -416,8 +418,6 @@ dex files; it is signed with jarsigner.
   recognizes binding classes from the Gradle model only.
 - `android.jar` is on the classpath rather than the boot classpath: Java APIs missing from Android are not reported at
   compile time.
-- No flavors, data binding, NDK, unit tests with Android stubs, lint: see the
-  [roadmap](https://github.com/jeka-dev/android-plugin/issues/1).
 
 ## Samples
 
