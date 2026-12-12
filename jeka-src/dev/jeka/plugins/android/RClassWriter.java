@@ -12,10 +12,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Writes the source of an <code>R</code> class from symbol files (<i>R.txt</i>).
+ * Writes the source of an <code>R</code> class from symbol files (<i>R.txt</i>), with non-final fields.
  * <p>
- * In a library, the fields are not final and their values don't matter: these classes are used to compile against,
- * and are not packaged. In an app, the fields are final and take the values of the app's symbols.
+ * In a library, their values don't matter: these classes are used to compile against, and are not packaged. In an
+ * app, they take the values of the app's symbols, and are not final so that R8 sees the resources used by the code.
  */
 final class RClassWriter {
 
@@ -37,10 +37,10 @@ final class RClassWriter {
     }
 
     /**
-     * Returns a writer of final fields, whose values are the ones of the specified symbols.
+     * Returns a writer whose values are the ones of the specified symbols.
      */
     static RClassWriter withValuesOf(Map<String, String> values) {
-        return new RClassWriter(true, values);
+        return new RClassWriter(false, values);
     }
 
     /**

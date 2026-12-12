@@ -69,6 +69,7 @@ The manifest (`src/main/AndroidManifest.xml`) declares the activities; class nam
 ```shell
 jeka project: pack                  # creates jeka-output/<moduleId>.apk, signed with the debug key
 jeka android: bundle                # creates jeka-output/<moduleId>.aab
+jeka android: emulator              # starts a headless emulator (downloaded on first use), prints its serial
 jeka android: devices               # lists the devices and emulators: serial, state, model
 jeka project: pack android: run     # builds, installs and starts the app
 jeka android: install               # installs the APK
@@ -77,10 +78,16 @@ jeka android: screenshot            # saves a screenshot in jeka-output/android/
 jeka android: uiDump                # saves the views on screen as XML, prints them with the point to tap
 jeka android: input tap=540,1200    # taps, swipes (swipe=x1,y1,x2,y2), types (text=...), presses keys (key=BACK)
 jeka android: stop                  # stops the app
+jeka android: emulatorStop          # stops the emulator
 jeka android: uninstall             # uninstalls the app
 ```
 
 With several devices connected, pass the serial of one: `-D@android.device=emulator-5554`.
+
+`android: emulator` downloads the emulator and a system image matching the machine (arm64-v8a on Apple Silicon,
+even when the JVM runs under Rosetta; x86_64 otherwise), creates the virtual device in
+`~/.jeka/cache/android/avd`, apart from those of Android Studio, and waits until it has booted. Choose the image with
+`@android.emulatorApi` (default 36) and `@android.emulatorImage` (`default`, `google_apis`, `google_apis_playstore`).
 
 The debug build is signed with the debug key of the Android SDK tools (`~/.android/debug.keystore`) if it exists, so
 that the app can replace one built by Android Studio; otherwise with a debug key generated in the JeKa cache.
@@ -186,7 +193,7 @@ commands.
 
 ### Android SDK license
 
-The SDK platform (`android.jar`) and the platform tools (`adb`) are licensed under the
+The SDK platform (`android.jar`), the platform tools (`adb`), the emulator and the system images are licensed under the
 [Android Software Development Kit License Agreement](https://developer.android.com/studio/terms). The plugin
 downloads them only if you set `@android.acceptLicense=true`; otherwise the build stops and says so.
 
@@ -220,6 +227,8 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.viewBinding` | `false` | Generates the View Binding classes. |
 | `@android.coreLibraryDesugaring` | `false` | Desugars the Java library APIs (java.time...) for older Android versions. |
 | `@android.tap`, `swipe`, `text`, `key` | | What `android: input` sends. |
+| `@android.emulatorApi` | `36` | API level of the system image of `android: emulator`. |
+| `@android.emulatorImage` | `default` | Kind of system image: `default` (AOSP), `google_apis`, `google_apis_playstore`. |
 | `@android.namespace` | | Package of the `R` class, and of the classes named relatively in the manifest. Required. |
 | `@android.applicationId` | the namespace | Application id of an app. |
 | `@android.compileSdk` | `36` | Version of the SDK platform to compile against, e.g. `36`, `36.1` or `37` (found as `android-37.0`). |

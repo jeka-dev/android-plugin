@@ -182,25 +182,30 @@ public final class JkAndroidSdk {
 
     // Downloads a package of the SDK repository, and moves its directory containing markerFile to target
     private void downloadPackage(String packagePath, String markerFile, Path target) {
+        downloadPackage(REPOSITORY_URL + REPOSITORY_INDEX, packagePath, markerFile, target);
+    }
+
+    private void downloadPackage(String indexUrl, String packagePath, String markerFile, Path target) {
+        String baseUrl = indexUrl.substring(0, indexUrl.lastIndexOf('/') + 1);
         JkLog.startTask("download-android-sdk-package");
         try {
-            Archive archive = findArchive(packagePath);
-            JkLog.info("Downloading %s (%s MB) from %s", packagePath, archive.size / (1024 * 1024),
-                    REPOSITORY_URL + archive.url);
+            Archive archive = findArchive(indexUrl, packagePath);
+            String url = baseUrl + archive.url;
+            JkLog.info("Downloading %s (%s MB) from %s", packagePath, archive.size / (1024 * 1024), url);
             Path cacheDir = getCacheDir();
             JkUtilsPath.createDirectories(cacheDir);
             Path zip = Files.createTempFile(cacheDir, "package-", ".zip");
             Path extractDir = Files.createTempDirectory(cacheDir, "package-");
             try {
-                JkHttpRequest.of(REPOSITORY_URL + archive.url).downloadFile(zip);
+                JkHttpRequest.of(url).downloadFile(zip);
                 String sha1 = JkPathFile.of(zip).getChecksum("SHA-1");
                 if (!archive.sha1.equalsIgnoreCase(sha1)) {
-                    throw new IllegalStateException("Checksum mismatch for " + REPOSITORY_URL + archive.url
-                            + ": expected SHA-1 " + archive.sha1 + " but got " + sha1);
+                    throw new IllegalStateException("Checksum mismatch for " + url + ": expected SHA-1 "
+                            + archive.sha1 + " but got " + sha1);
                 }
-                JkUtilsZip.unzip(zip, extractDir);
+                boolean systemUnzip = unzip(zip, extractDir);
                 Path content = findDirContaining(extractDir, markerFile);
-                if (!JkUtilsSystem.IS_WINDOWS) {
+                if (!JkUtilsSystem.IS_WINDOWS && !systemUnzip) {
                     setExecutable(content);
                 }
                 JkUtilsPath.createDirectories(target.getParent());
@@ -223,7 +228,30 @@ public final class JkAndroidSdk {
         }
     }
 
-    // Zip extraction loses the permissions: the tools at the root of a package are made executable
+    // The unzip command keeps the permissions and the symbolic links, as those of the frameworks of the emulator on
+    // macOS: it is used when available. Returns false if the archive is extracted by Java instead.
+    private static boolean unzip(Path zip, Path targetDir) {
+        if (!JkUtilsSystem.IS_WINDOWS) {
+            try {
+                Process process = new ProcessBuilder("unzip", "-q", "-o", zip.toString(), "-d", targetDir.toString())
+                        .redirectErrorStream(true)
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                        .start();
+                if (process.waitFor() == 0) {
+                    return true;
+                }
+            } catch (java.io.IOException e) {
+                // No unzip command
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+        JkUtilsZip.unzip(zip, targetDir);
+        return false;
+    }
+
+    // Java's extraction loses the permissions: the tools at the root of a package are made executable
     private static void setExecutable(Path dir) throws java.io.IOException {
         try (Stream<Path> files = Files.list(dir)) {
             files.filter(Files::isRegularFile)
@@ -241,6 +269,92 @@ public final class JkAndroidSdk {
         }
     }
 
+    // ----------------------------------- Emulator ----------------------------------------------
+
+    /**
+     * Returns the emulator directory. It may not exist yet.
+     */
+    public Path getEmulatorDir() {
+        return getRootDir().resolve("emulator");
+    }
+
+    /**
+     * Returns the emulator executable, downloading the emulator first if needed.
+     */
+    public Path getEmulator() {
+        String fileName = JkUtilsSystem.IS_WINDOWS ? "emulator.exe" : "emulator";
+        Path emulator = getEmulatorDir().resolve(fileName);
+        if (Files.isRegularFile(emulator)) {
+            return emulator;
+        }
+        if (isLocal()) {
+            throw new IllegalStateException("The emulator is not installed in " + sdkHome + ": " + emulator
+                    + " is missing. Install it with: sdkmanager \"emulator\", or remove @android.sdkHome to let JeKa "
+                    + "download it.");
+        }
+        checkLicenseAccepted("the Android emulator");
+        downloadPackage("emulator", fileName, getEmulatorDir());
+        return emulator;
+    }
+
+    /**
+     * Returns the directory of a system image, as 'system-images/android-36/default/arm64-v8a', downloading it
+     * first if needed.
+     *
+     * @param tag 'default' (AOSP), 'google_apis' or 'google_apis_playstore'.
+     */
+    public Path getSystemImage(int api, String tag, String abi) {
+        String relativePath = "system-images/android-" + api + "/" + tag + "/" + abi;
+        Path dir = getRootDir().resolve(relativePath);
+        if (Files.isRegularFile(dir.resolve("system.img"))) {
+            return dir;
+        }
+        String packagePath = relativePath.replace('/', ';');
+        if (isLocal()) {
+            throw new IllegalStateException("System image " + packagePath + " is not installed in " + sdkHome
+                    + ". Install it with: sdkmanager \"" + packagePath + "\", or remove @android.sdkHome to let JeKa "
+                    + "download it.");
+        }
+        checkLicenseAccepted("the Android system image " + packagePath);
+        String repository = "default".equals(tag) ? "android" : tag;
+        downloadPackage(REPOSITORY_URL + "sys-img/" + repository + "/sys-img2-3.xml", packagePath, "system.img",
+                dir);
+        return dir;
+    }
+
+    /**
+     * Returns the ABI of the system images that the emulator runs natively on this machine: arm64-v8a on
+     * Apple Silicon and ARM Linux, x86_64 otherwise.
+     */
+    public static String hostAbi() {
+        return "aarch64".equals(currentHostArch()) ? "arm64-v8a" : "x86_64";
+    }
+
+    // The architecture of the machine, even when the JVM runs under Rosetta on Apple Silicon
+    static String currentHostArch() {
+        String arch = System.getProperty("os.arch").toLowerCase();
+        if (arch.equals("aarch64") || arch.equals("arm64")) {
+            return "aarch64";
+        }
+        if (JkUtilsSystem.IS_MACOS) {
+            try {
+                Process process = new ProcessBuilder("sysctl", "-n", "hw.optional.arm64")
+                        .redirectErrorStream(true).start();
+                String output = new String(process.getInputStream().readAllBytes()).trim();
+                if (process.waitFor() == 0 && output.equals("1")) {
+                    return "aarch64";
+                }
+            } catch (java.io.IOException e) {
+                // Not Apple Silicon
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        return "x64";
+    }
+
+    // ----------------------------------- Repository index ------------------------------------
+
     private static Archive findArchiveOrNull(String packagePath) {
         try {
             return findArchive(packagePath);
@@ -251,6 +365,10 @@ public final class JkAndroidSdk {
 
     // Reads Google's repository index to find the archive of the specified package.
     static Archive findArchive(String packagePath) {
+        return findArchive(REPOSITORY_URL + REPOSITORY_INDEX, packagePath);
+    }
+
+    static Archive findArchive(String indexUrl, String packagePath) {
         Path index;
         try {
             index = Files.createTempFile("android-repository-", ".xml");
@@ -258,7 +376,7 @@ public final class JkAndroidSdk {
             throw new java.io.UncheckedIOException(e);
         }
         try {
-            JkHttpRequest.of(REPOSITORY_URL + REPOSITORY_INDEX).downloadFile(index);
+            JkHttpRequest.of(indexUrl).downloadFile(index);
             return findArchive(index, packagePath);
         } finally {
             JkUtilsPath.deleteIfExists(index);
@@ -292,6 +410,10 @@ public final class JkAndroidSdk {
                 Element archive = (Element) archives.item(j);
                 String hostOs = textOfFirst(archive, "host-os");
                 if (hostOs != null && !hostOs.equals(currentHostOs())) {
+                    continue;
+                }
+                String hostArch = textOfFirst(archive, "host-arch");
+                if (hostArch != null && !hostArch.equals(currentHostArch())) {
                     continue;
                 }
                 Element complete = (Element) archive.getElementsByTagName("complete").item(0);
