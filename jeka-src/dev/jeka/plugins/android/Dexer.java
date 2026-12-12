@@ -69,6 +69,13 @@ final class Dexer {
      * build only dexes the project classes. Below, everything is merged at each build.
      */
     List<Path> dex(Path classesJar, List<Path> jars, boolean debug, Path workDir) {
+        return dex(classesJar, jars, debug, workDir, null);
+    }
+
+    /**
+     * @param mainDexRules Rules of the classes to put in classes.dex below API 21, or null.
+     */
+    List<Path> dex(Path classesJar, List<Path> jars, boolean debug, Path workDir, List<Path> mainDexRules) {
         List<Path> dependencyJars = jars.stream().map(path -> path.toAbsolutePath().normalize()).distinct().toList();
         List<Path> dependencyDexes = new ArrayList<>();
         int dexed = 0;
@@ -87,6 +94,9 @@ final class Dexer {
         args.addAll(classpathArgs(dependencyJars, null));
         args.addAll(List.of("--output", outputDir.toString(), classesJar.toString()));
         if (minSdk < NATIVE_MULTIDEX_API) {
+            if (mainDexRules != null) {
+                mainDexRules.forEach(rules -> args.addAll(List.of("--main-dex-rules", rules.toString())));
+            }
             dependencyDexes.forEach(path -> args.add(path.toString()));
             run(args);
             List<Path> result = new ArrayList<>(dexFiles(outputDir));
@@ -109,7 +119,7 @@ final class Dexer {
      * @param resources The proto-format resources to shrink, and the shrunk ones to write, or null.
      */
     List<Path> shrink(Path classesJar, List<Path> jars, List<Path> rules, Path mappingFile, Path[] resources,
-                      Path workDir) {
+                      Path workDir, List<Path> mainDexRules) {
         List<Path> programJars = jars.stream().map(path -> path.toAbsolutePath().normalize()).distinct().toList();
         Path outputDir = workDir.resolve("dex");
         recreate(outputDir);
@@ -117,14 +127,25 @@ final class Dexer {
         List<String> args = new ArrayList<>(commonArgs(false));
         args.addAll(List.of("--output", outputDir.toString(), "--pg-map-output", mappingFile.toString()));
         rules.forEach(rule -> args.addAll(List.of("--pg-conf", rule.toString())));
+        if (mainDexRules != null) {
+            mainDexRules.forEach(rule -> args.addAll(List.of("--main-dex-rules", rule.toString())));
+        }
         if (resources != null) {
             args.addAll(List.of("--android-resources", resources[0].toString(), resources[1].toString()));
+        }
+        // The rules keeping the part of the desugared library used by the app, to shrink it
+        Path desugaredLibRules = workDir.resolve("desugared-library-rules.pro");
+        if (desugaring != null) {
+            JkUtilsPath.deleteIfExists(desugaredLibRules);
         }
         args.add(classesJar.toString());
         programJars.forEach(jar -> args.add(jar.toString()));
         run("R8", args);
         List<Path> result = new ArrayList<>(dexFiles(outputDir));
-        result.addAll(desugaredLibrary(false));
+        if (desugaring != null) {
+            traceDesugaredLibraryUse(result, desugaredLibRules);
+            result.addAll(shrunkDesugaredLibrary(desugaredLibRules, workDir.resolve("desugared-library")));
+        }
         return result;
     }
 
@@ -186,6 +207,28 @@ final class Dexer {
             result.addAll(List.of("--desugared-lib", desugaring.config().toString()));
         }
         return result;
+    }
+
+    // Writes the rules keeping the classes of the desugared library that the app dex files reference
+    private void traceDesugaredLibraryUse(List<Path> appDexFiles, Path rules) {
+        try {
+            Files.writeString(rules, DexTypes.desugaredLibraryKeepRules(appDexFiles));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    // The desugared library dexed and shrunk by L8, keeping what the app uses: not cached, as it depends on the app
+    private List<Path> shrunkDesugaredLibrary(Path rules, Path outputDir) {
+        recreate(outputDir);
+        List<String> args = new ArrayList<>(commonArgs(false));
+        args.addAll(List.of("--output", outputDir.toString()));
+        if (Files.isRegularFile(rules)) {
+            args.addAll(List.of("--pg-conf", rules.toString()));
+        }
+        desugaring.libraryJars().forEach(jar -> args.add(jar.toString()));
+        run("L8", args);
+        return dexFiles(outputDir);
     }
 
     // The desugared library dexed by L8, cached, or nothing without core library desugaring

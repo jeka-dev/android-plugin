@@ -196,6 +196,7 @@ final class AndroidAppBuild {
                 "--emit-ids", stableIds().toString(),
                 "--output-text-symbols", workDir().resolve("R.txt").toString(),
                 "--proguard", aaptRules().toString(),
+                "--proguard-main-dex", workDir().resolve("aapt-main-dex-rules.txt").toString(),
                 "-o", linkedResources().toString()));
         // AARs without symbol file get an R class of all the resources
         List<String> packagesWithoutSymbols = new ArrayList<>();
@@ -433,11 +434,26 @@ final class AndroidAppBuild {
                 .toList();
         if (minify()) {
             dexFiles = settings.dexer().shrink(classesJar, jars, proguardRules(jars), mappingFile(),
-                    resourcesToShrink, workDir());
+                    resourcesToShrink, workDir(), mainDexRules());
             JkLog.info("Code shrunk by R8. Mapping file: %s", mappingFile());
         } else {
-            dexFiles = settings.dexer().dex(classesJar, jars, debuggable(), workDir());
+            dexFiles = settings.dexer().dex(classesJar, jars, debuggable(), workDir(), mainDexRules());
         }
+    }
+
+    // Below API 21, the classes needed at start must be in classes.dex (legacy multidex): those of the components
+    // of the manifest, given by aapt2, and the default ones. Null from API 21, which loads all the dex files.
+    private List<Path> mainDexRules() {
+        if (settings.minSdk() >= 21) {
+            return null;
+        }
+        List<Path> result = new ArrayList<>(List.of(ProguardRules.writeMainDexDefault(
+                workDir().resolve("main-dex-rules.pro"))));
+        Path aaptMainDexRules = workDir().resolve("aapt-main-dex-rules.txt");
+        if (Files.isRegularFile(aaptMainDexRules)) {
+            result.add(aaptMainDexRules);
+        }
+        return result;
     }
 
     // Default rules, rules of the app, of the AARs and of the jars, and those of aapt2

@@ -3,13 +3,16 @@
 # Android plugin for JeKa
 
 Builds Android libraries (AAR) and applications (APK, AAB) with [JeKa](https://jeka.dev), and drives devices and
-emulators, from the command line, without Android Studio and without installing the Android SDK.
+emulators, without Android Studio and without installing the Android SDK.
 
-The plugin is designed for terminals, scripts and AI agents: plain output, clear errors, non-zero exit codes, and
-outputs written to known paths. The roadmap (previews, flavors, tests…) is in
-[#1](https://github.com/jeka-dev/android-plugin/issues/1).
+Use it from the command line, or from your IDE: IntelliJ IDEA (with the
+[JeKa plugin](https://plugins.jetbrains.com/plugin/24505-jeka) or `jeka intellij: sync`), VS Code (with the Java
+extension, after `jeka eclipse: sync`) or Eclipse. See [In the IDE](#in-the-ide).
 
-> **Status: phases 1 to 3, libraries and applications, debug and release.** Not released yet.
+The plugin is designed for terminals, scripts and AI agents too: plain output, clear errors, non-zero exit codes,
+and outputs written to known paths. The roadmap is in [#1](https://github.com/jeka-dev/android-plugin/issues/1).
+
+> **Status: all the phases of the roadmap.** Not released yet.
 > It needs JeKa 0.11.80 or greater (not released yet): with older versions, the AAR dependencies declared without
 > `<type>aar</type>` are not found or found in two versions, the code of Kotlin Multiplatform dependencies is
 > missing, and the AAR can't be published.
@@ -152,7 +155,24 @@ not found. Rendering on the JVM, without device, is not supported yet.
 ```
 
 View Binding adds `androidx.databinding:viewbinding`; desugaring uses `com.android.tools:desugar_jdk_libs`, dexed
-once with L8 and added to the APK.
+once with L8 and added to the APK. In minified builds, L8 shrinks it to the classes the app references.
+
+### Annotation processing and KSP
+
+- Java annotation processors go in the `[processor]` section of `jeka.project.deps`, as for any JeKa project.
+- KSP processors run before compilation, on the Kotlin and Java sources and the generated ones (`R`, `BuildConfig`,
+  View Binding), as Room:
+
+  ```properties
+  @android.kspProcessors=androidx.room:room-compiler:2.8.5
+  @android.kspOptions=room.generateKotlin=true
+  ```
+
+### Legacy multidex
+
+Below `minSdk` 21, the classes needed at start go in `classes.dex`: those of the components of the manifest (rules
+from aapt2) and the default ones (`Application`, `Instrumentation`, backup agents, `androidx.multidex`). Add
+`androidx.multidex:multidex` and use `MultiDexApplication`, as with the Android Gradle plugin.
 
 ### Product flavors and variants
 
@@ -253,6 +273,25 @@ jeka project: pack          # creates jeka-output/<moduleId>.aar
 jeka maven: publishLocal    # publishes the AAR to the local JeKa repository
 ```
 
+## In the IDE
+
+Generate the sources (`R`, `BuildConfig`, View Binding, KSP) once, then the IDE metadata:
+
+```shell
+jeka project: compile
+jeka intellij: sync     # IntelliJ IDEA: .idea/*.iml
+jeka eclipse: sync      # VS Code (Java extension) and Eclipse: .classpath and .project
+```
+
+The IDE then gets the `android.jar` of the platform, the AAR dependencies, the source folders of the build type and
+flavors, and the generated sources (Eclipse metadata from JeKa 0.11.80): completion, navigation and refactoring work as in any Java or Kotlin project.
+Run the `jeka` commands from the IDE's terminal or run configurations, and sync again after changing the
+dependencies or the resources' ids.
+
+The IDE sees the project as a plain Java or Kotlin one: there is no layout editor, no Compose preview pane and no
+Android run configuration, which come with Android Studio's Gradle support. Use `android: run`, `android: preview`
+and `android: screenshot` instead.
+
 ## Layout
 
 ```
@@ -311,6 +350,7 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.abiSplits`, `@android.densitySplits` | `false` | Creates an APK per ABI, per density. |
 | `@android.baseModule` | | Base app of a `FEATURE` module. |
 | `@android.dynamicFeatures` | | Dynamic feature modules of an app. |
+| `@android.kspProcessors`, `kspOptions` | | KSP processors (Maven coordinates) and their options. |
 | `@android.emulatorApi` | `36` | API level of the system image of `android: emulator`. |
 | `@android.emulatorImage` | `default` | Kind of system image: `default` (AOSP), `google_apis`, `google_apis_playstore`. |
 | `@android.namespace` | | Package of the `R` class, and of the classes named relatively in the manifest. Required. |
@@ -363,9 +403,9 @@ dex files; it is signed with jarsigner.
 
 ## Limitations
 
-- With core library desugaring, the desugared library is not shrunk in release builds: the APK is larger than
-  with the Android Gradle plugin.
-- `minSdk` below 21 (legacy multidex) is not supported: apps with more than one dex file need API 21+.
+- In minified builds, the desugared library keeps the classes the app references, with all their members.
+- No Data Binding (Google recommends View Binding or Compose), and no rendering of the previews on the JVM: previews
+  are rendered on a device or an emulator.
 - Two build types only, `debug` and `release`.
 - Flavors and source sets other than `main` apply to apps; libraries use `src/main` only.
 - Instrumented tests are compiled from Java sources only (`src/androidTest/java`).
@@ -392,6 +432,7 @@ From this repository, build the plugin first with `./jeka base: pack`, then:
 - [samples/native](samples/native): an app calling C++ code through JNI, built with CMake.
 - [samples/modules](samples/modules): an app depending on a library module of the same project.
 - [samples/dynamic](samples/dynamic): an app with a dynamic feature module, in its bundle.
+- [samples/room](samples/room): an app in Kotlin with a Room database, processed by KSP.
 - [samples/compose](samples/compose): an app in Kotlin with Jetpack Compose and Material 3. It needs the Kotlin
   plugin of the same JeKa version.
   `cd samples/app && ../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack android: run`

@@ -12,6 +12,7 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -64,6 +65,18 @@ final class Tools {
             URL[] urls = classpath(key).stream().map(Tools::toUrl).toArray(URL[]::new);
             return new URLClassLoader(urls, ClassLoader.getPlatformClassLoader());
         });
+    }
+
+    /**
+     * Runs the main class of the specified tools, sharing a JVM, failing with its output if it fails.
+     */
+    String runJava(List<String> coordinates, String mainClass, List<String> args) {
+        List<Path> classpath = new ArrayList<>();
+        coordinates.forEach(coordinate -> classpath.addAll(classpath(coordinate)));
+        JkJavaProcess process = JkJavaProcess.ofJava(mainClass)
+                .setClasspath(classpath.stream().distinct().toList())
+                .addParams(args);
+        return run(process, simpleName(mainClass));
     }
 
     /**

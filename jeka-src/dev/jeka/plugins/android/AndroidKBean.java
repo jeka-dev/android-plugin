@@ -157,6 +157,16 @@ public class AndroidKBean extends KBean {
     @JkDoc("Extra arguments given to CMake, separated by spaces, as '-DANDROID_STL=c++_shared'.")
     public String cmakeArguments;
 
+    @JkDoc("KSP processors, as Maven coordinates separated by spaces, as 'androidx.room:room-compiler:2.7.2'. " +
+            "They run on the Kotlin and Java sources before compilation.")
+    public String kspProcessors;
+
+    @JkDoc("Options of the KSP processors, separated by spaces, as 'room.generateKotlin=true'.")
+    public String kspOptions;
+
+    @JkDoc("Version of KSP (com.google.devtools.ksp:symbol-processing-aa-embeddable).")
+    public String kspVersion = Ksp.DEFAULT_VERSION;
+
     @JkDoc("Version of the Android SDK platform to compile against, e.g. '36' or '36.1'.")
     public String compileSdk = "36";
 
@@ -322,6 +332,7 @@ public class AndroidKBean extends KBean {
             project.test.compilation.dependencies.modify(deps -> deps.andFiles(androidJar()));
             project.test.compilation.postCompileActions.append("android-test-config",
                     () -> build.writeTestConfig(project.test.compilation.layout.resolveClassDir()));
+            addKspGenerator(project);
             mainArtifactSet = MainArtifact.setExtension(project.pack, "apk");
             if (mainArtifactSet) {
                 project.pack.setJarMaker(build::createApk);
@@ -333,6 +344,7 @@ public class AndroidKBean extends KBean {
         }
         AndroidLibraryBuild build = libraryBuild(project);
         project.compilation.addSourceGenerator(AndroidLibraryBuild.R_SOURCES_DIR_NAME, build::generateRClasses);
+        addKspGenerator(project);
         mainArtifactSet = MainArtifact.setExtension(project.pack, "aar");
         if (mainArtifactSet) {
             project.pack.setJarMaker(build::createAar);
@@ -1181,6 +1193,16 @@ public class AndroidKBean extends KBean {
                     + "from the parent directory, whose _jeka.child-bases lists the app and its features.");
         }
         return result;
+    }
+
+    // Runs after the other generators: the processed sources may use the R classes
+    private void addKspGenerator(JkProject project) {
+        if (JkUtilsString.isBlank(kspProcessors)) {
+            return;
+        }
+        project.compilation.addSourceGenerator(Ksp.GENERATOR_NAME, (Path dir) -> new Ksp(project, tools(),
+                kspVersion.trim()).run(List.of(kspProcessors.trim().split("\\s+")),
+                JkUtilsString.isBlank(kspOptions) ? List.of() : List.of(kspOptions.trim().split("\\s+")), dir));
     }
 
     private List<String> abiList() {
