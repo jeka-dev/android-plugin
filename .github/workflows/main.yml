@@ -26,7 +26,8 @@ jobs:
         echo "JEKA=$RUNNER_TEMP/jeka/core/jeka-output/distrib/bin/jeka" >> "$GITHUB_ENV"
 
     - name: Test and pack the plugin
-      run: $JEKA -Djeka.version=. base: test pack --stacktrace
+      run: |
+        $JEKA -Djeka.version=. base: test pack --stacktrace
 
     # The samples use the Android SDK installed on the runner: nothing is downloaded from the SDK repository.
     - name: Build the samples
