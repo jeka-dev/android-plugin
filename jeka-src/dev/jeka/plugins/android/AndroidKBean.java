@@ -4,6 +4,7 @@ import dev.jeka.core.api.depmanagement.JkRepo;
 import dev.jeka.core.api.depmanagement.JkVersion;
 import dev.jeka.core.api.depmanagement.artifact.JkArtifactId;
 import dev.jeka.core.api.depmanagement.publication.JkMavenPublication;
+import dev.jeka.core.api.java.JkJavaVersion;
 import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.project.JkProjectPackaging;
 import dev.jeka.core.api.system.JkInfo;
@@ -22,6 +23,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -172,8 +174,30 @@ public class AndroidKBean extends KBean {
     @JkDoc("Seconds to wait for the emulator to boot.")
     public int emulatorBootTimeout = 600;
 
+    @JkDoc("Dependencies of the instrumented tests (src/androidTest/java), as Maven coordinates separated by " +
+            "spaces.")
+    public String androidTestDependencies = InstrumentedTests.DEFAULT_DEPENDENCIES;
+
+    @JkDoc("For 'android: connectedTest': runs only this test class, or 'class#method'.")
+    public String testClass;
+
+    @JkDoc("For 'android: lint': fails the build when Lint reports errors.")
+    public boolean lintFailOnError = true;
+
+    @JkDoc("For 'android: lint': treats the warnings as errors.")
+    public boolean lintWarningsAsErrors;
+
+    @JkDoc("Version of Android Lint, from Google's Maven repository (com.android.tools.lint:lint).")
+    public String lintVersion = AndroidAppBuild.MANIFEST_MERGER_DEFAULT_VERSION;
+
     @JkDoc("For 'android: preview': renders only the previews whose function name contains this text.")
     public String previewFilter;
+
+    @JkDoc("Directory of the reference images of 'android: previewCheck', relative to the base directory.")
+    public String previewReferenceDir = "src/test/previews";
+
+    @JkDoc("For 'android: previewCheck': maximum difference of a color channel (0-255) for pixels to be the same.")
+    public int previewTolerance = 8;
 
     @JkDoc("For 'android: preview': milliseconds to wait for a preview to render before capturing it.")
     public int previewDelay = 1500;
@@ -246,6 +270,10 @@ public class AndroidKBean extends KBean {
         if (type == Type.APP) {
             AndroidAppBuild build = appBuild(project);
             project.compilation.addSourceGenerator(AndroidLibraryBuild.R_SOURCES_DIR_NAME, build::generateResources);
+            // Android test stubs on the classpath of the local unit tests, and the resources for Robolectric
+            project.test.compilation.dependencies.modify(deps -> deps.andFiles(androidJar()));
+            project.test.compilation.postCompileActions.append("android-test-config",
+                    () -> build.writeTestConfig(project.test.compilation.layout.resolveClassDir()));
             mainArtifactSet = MainArtifact.setExtension(project.pack, "apk");
             if (mainArtifactSet) {
                 project.pack.setJarMaker(build::createApk);
@@ -464,13 +492,72 @@ public class AndroidKBean extends KBean {
             "androidx.compose.ui:ui-tooling, saves a PNG per preview and an index.html in jeka-output/android/previews, " +
             "and prints their paths.")
     public void preview() {
+        renderPreviews();
+    }
+
+    @JkDoc("Renders the previews as 'android: preview' does, and saves them as the reference images of " +
+            "'android: previewCheck', in previewReferenceDir.")
+    public void previewRecord() {
+        Path referenceDir = getBaseDir().resolve(previewReferenceDir);
+        JkUtilsPath.createDirectories(referenceDir);
+        for (Path png : renderPreviews().values()) {
+            try {
+                Files.copy(png, referenceDir.resolve(png.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        System.out.println("Reference previews: " + referenceDir);
+    }
+
+    @JkDoc("Renders the previews as 'android: preview' does, compares them with the reference images of " +
+            "previewReferenceDir, prints one line per preview (SAME, DIFFERENT with the share of pixels and a diff " +
+            "image, or NEW), and fails if one differs or has no reference.")
+    public void previewCheck() {
+        Path referenceDir = getBaseDir().resolve(previewReferenceDir);
+        Path diffDir = projectKBean.project.getOutputDir().resolve("android/previews/diffs");
+        if (Files.exists(diffDir)) {
+            JkUtilsPath.deleteQuietly(diffDir, false);
+        }
+        int failures = 0;
+        for (Map.Entry<Previews.Preview, Path> entry : renderPreviews().entrySet()) {
+            Path png = entry.getValue();
+            Path reference = referenceDir.resolve(png.getFileName());
+            String name = entry.getKey().composable();
+            if (!Files.isRegularFile(reference)) {
+                failures++;
+                System.out.println("NEW       " + name + ": no reference image " + reference);
+                continue;
+            }
+            Path diffFile = diffDir.resolve(png.getFileName());
+            ImageDiffs.Diff diff = ImageDiffs.compare(reference, png, previewTolerance, diffFile);
+            if (!diff.sameSize()) {
+                failures++;
+                System.out.println("DIFFERENT " + name + ": the size differs from the reference");
+            } else if (diff.differentPixels() > 0) {
+                failures++;
+                System.out.printf(java.util.Locale.ROOT, "DIFFERENT %s: %.3f%% of the pixels differ, see %s%n", name,
+                        diff.percent(),
+                        diffFile);
+            } else {
+                System.out.println("SAME      " + name);
+            }
+        }
+        if (failures > 0) {
+            throw new IllegalStateException(failures + " preview(s) differ from the references of "
+                    + referenceDir + ". If the changes are expected, record them: 'jeka android: previewRecord'.");
+        }
+    }
+
+    // Renders the previews in demo mode, returns the PNG of each one
+    private Map<Previews.Preview, Path> renderPreviews() {
         AndroidAppBuild build = requireApp("preview");
         Path merged = build.mergedManifest();
         try {
             if (!Files.isRegularFile(merged) || !Files.readString(merged).contains(Previews.PREVIEW_ACTIVITY)) {
                 throw new IllegalStateException("No " + Previews.PREVIEW_ACTIVITY + " in the app: add "
-                        + "androidx.compose.ui:ui-tooling to the dependencies (in debug builds), then run "
-                        + "'jeka project: pack android: preview'.");
+                        + "androidx.compose.ui:ui-tooling to the dependencies of debug builds "
+                        + "(@android.debug.dependencies), then run 'jeka project: pack android: preview'.");
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -486,23 +573,121 @@ public class AndroidKBean extends KBean {
         Adb adb = adb();
         Path dir = projectKBean.project.getOutputDir().resolve("android/previews");
         JkUtilsPath.createDirectories(dir);
-        for (Previews.Preview preview : previews) {
-            adb.start(serial, resolvedApplicationId(), Previews.PREVIEW_ACTIVITY, "composable", preview.composable());
-            try {
-                Thread.sleep(previewDelay);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException(e);
+        Map<Previews.Preview, Path> result = new LinkedHashMap<>();
+        adb.demoMode(serial, true);
+        try {
+            for (Previews.Preview preview : previews) {
+                adb.start(serial, resolvedApplicationId(), Previews.PREVIEW_ACTIVITY, "composable",
+                        preview.composable());
+                try {
+                    Thread.sleep(previewDelay);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                Path png = dir.resolve(Previews.fileName(preview));
+                try {
+                    Files.write(png, adb.screenshot(serial));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                result.put(preview, png);
+                System.out.println("Preview " + preview.composable() + ": " + png);
             }
-            Path png = dir.resolve(Previews.fileName(preview));
-            try {
-                Files.write(png, adb.screenshot(serial));
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-            System.out.println("Preview " + preview.composable() + ": " + png);
+        } finally {
+            adb.demoMode(serial, false);
         }
         System.out.println("Previews: " + Previews.writeIndex(dir, previews));
+        return result;
+    }
+
+    @JkDoc("Runs the instrumented tests of src/androidTest/java on the device: builds the test APK, installs it " +
+            "with the APK built by 'project: pack', runs the tests with AndroidJUnitRunner, prints one line per test " +
+            "and a summary, writes them in jeka-output/android/test-results/connected.txt, and fails if a test " +
+            "fails.")
+    public void connectedTest() {
+        AndroidAppBuild build = requireApp("connectedTest");
+        InstrumentedTests tests = new InstrumentedTests(projectKBean.project, new Settings());
+        projectKBean.project.compilation.runIfNeeded();
+        Path testApk = tests.buildTestApk(List.of(androidTestDependencies.trim().split("[\\s,]+")));
+        Adb adb = adb();
+        String serial = installApk(build);
+        adb.install(serial, testApk);
+        String output = adb.instrument(serial, tests.testApplicationId(), InstrumentedTests.RUNNER,
+                JkUtilsString.isBlank(testClass) ? null : testClass.trim());
+        InstrumentedTests.Results results = InstrumentedTests.parse(output);
+        String report = InstrumentedTests.format(results);
+        Path reportFile = projectKBean.project.getOutputDir().resolve("android/test-results/connected.txt");
+        JkUtilsPath.createDirectories(reportFile.getParent());
+        try {
+            Files.writeString(reportFile, report);
+            Files.writeString(reportFile.resolveSibling("connected-raw.txt"), output);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        System.out.print(report);
+        System.out.println("Report: " + reportFile);
+        if (!results.success()) {
+            throw new IllegalStateException("Instrumented tests failed: see " + reportFile);
+        }
+    }
+
+    @JkDoc("Runs Android Lint on the sources, resources and manifest of the module (with those of the variant), " +
+            "prints its text report, writes it with an HTML one in jeka-output/android/lint, and fails if Lint " +
+            "reports errors (see lintFailOnError and lintWarningsAsErrors).")
+    public void lint() {
+        JkProject project = projectKBean.project;
+        project.compilation.runIfNeeded();
+        List<Path> sourceSetDirs;
+        Path mergedManifest;
+        if (type == Type.APP) {
+            sourceSetDirs = new Settings().sourceSetDirs();
+            mergedManifest = appBuild(project).mergedManifest();
+        } else {
+            sourceSetDirs = List.of(getBaseDir().resolve("src/main"));
+            mergedManifest = libraryBuild(project).processedManifest();
+        }
+        Path androidJar = androidJar();
+        List<Path> classpath = project.compilation.resolveDependenciesAsFiles().stream()
+                .filter(path -> !path.equals(androidJar))
+                .toList();
+        JkAndroidSdk sdk = sdk();
+        JkJavaVersion javaVersion = project.getJvmTargetVersion();
+        String descriptor = Lint.descriptor(sdk.getRootDir(), getBaseDir(), project.getBaseDir().getFileName()
+                        .toString(), requiredNamespace(), type == Type.LIBRARY, Integer.toString(AarArchive.compileSdkLevel(compileSdk)),
+                type == Type.APP ? appBuild(project).processedMainManifest() : null,
+                javaVersion == null ? null : javaVersion.toString(), sourceSetDirs, mergedManifest,
+                project.compilation.layout.resolveClassDir(), lintSources(project), classpath);
+        Lint.Report report = new Lint(project, tools(), lintVersion).run(descriptor, sdk.getRootDir(),
+                lintWarningsAsErrors);
+        try {
+            System.out.println(Files.readString(report.textReport()).trim());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        System.out.println("Lint report: " + report.textReport());
+        if (report.exitCode() != 0 && lintFailOnError) {
+            throw new IllegalStateException("Lint found errors: " + report.summary() + " See " + report.textReport());
+        }
+    }
+
+    // Copies of the generated sources using resources (BuildConfig, View Binding): Lint ignores the files under a
+    // 'generated' directory when looking for the resources in use
+    private List<Path> lintSources(JkProject project) {
+        Path target = project.getOutputDir().resolve("android/lint/sources");
+        if (Files.exists(target)) {
+            JkUtilsPath.deleteQuietly(target, false);
+        }
+        List<Path> result = new ArrayList<>();
+        for (Path dir : project.compilation.getGeneratedSourceDirs()) {
+            String name = dir.getFileName().toString();
+            if (Files.isDirectory(dir) && !name.equals(AndroidLibraryBuild.R_SOURCES_DIR_NAME)) {
+                Path copy = target.resolve(name);
+                dev.jeka.core.api.file.JkPathTree.of(dir).copyTo(copy);
+                result.add(copy);
+            }
+        }
+        return result;
     }
 
     @JkDoc("Saves the hierarchy of the views on the screen as XML in jeka-output/android/ui-dumps, prints its " +

@@ -157,6 +157,45 @@ final class Adb {
         }
     }
 
+    /**
+     * Runs instrumented tests, waiting for their end, and returns the raw output of 'am instrument -r'.
+     */
+    String instrument(String serial, String testApplicationId, String runner, String testClass) {
+        List<String> args = new ArrayList<>(List.of("-s", serial, "shell", "am", "instrument", "-w", "-r"));
+        if (testClass != null) {
+            args.addAll(List.of("-e", "class", testClass));
+        }
+        args.add(testApplicationId + "/" + runner);
+        JkProcResult result = process(args).exec();
+        return new String(result.getStdout(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Shows a fixed status bar (clock, battery, network, no notification), so that screenshots are reproducible,
+     * or restores the normal one.
+     */
+    void demoMode(String serial, boolean enabled) {
+        if (!enabled) {
+            process(List.of("-s", serial, "shell", "am", "broadcast", "-a", "com.android.systemui.demo",
+                    "-e", "command", "exit")).exec();
+            return;
+        }
+        process(List.of("-s", serial, "shell", "settings", "put", "global", "sysui_demo_allowed", "1")).exec();
+        List<List<String>> commands = List.of(
+                List.of("-e", "command", "enter"),
+                List.of("-e", "command", "clock", "-e", "hhmm", "1200"),
+                List.of("-e", "command", "battery", "-e", "level", "100", "-e", "plugged", "false"),
+                List.of("-e", "command", "network", "-e", "wifi", "show", "-e", "level", "4"),
+                List.of("-e", "command", "network", "-e", "mobile", "show", "-e", "datatype", "none", "-e", "level", "4"),
+                List.of("-e", "command", "notifications", "-e", "visible", "false"));
+        for (List<String> command : commands) {
+            List<String> args = new ArrayList<>(List.of("-s", serial, "shell", "am", "broadcast", "-a",
+                    "com.android.systemui.demo"));
+            args.addAll(command);
+            process(args).exec();
+        }
+    }
+
     void stop(String serial, String applicationId) {
         shell(serial, "am", "force-stop", applicationId);
     }
