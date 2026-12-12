@@ -151,12 +151,17 @@ class AppBuildTest {
                 appRTxt);
         Object writer = Internals.invokeStatic("RClassWriter", "withValuesOf", values);
         Internals.invoke(writer, "addSymbols", libRTxt);
-        Path rJava = (Path) Internals.invoke(writer, "write", tempDir.resolve("src"), "com.example.lib");
+        Path classDir = tempDir.resolve("r-classes");
+        Internals.invoke(writer, "writeClasses", classDir, "com.example.lib");
 
-        String source = Files.readString(rJava);
-        assertTrue(source.contains("public static int lib_title = 0x7f0e0002;"), source);
-        assertTrue(source.contains("public static int[] LibView = { 0x7f040001, 0x7f040002};"), source);
-        assertFalse(source.contains("app_name"), source);
+        try (java.net.URLClassLoader loader = new java.net.URLClassLoader(
+                new java.net.URL[] {classDir.toUri().toURL()}, null)) {
+            Class<?> strings = loader.loadClass("com.example.lib.R$string");
+            assertEquals(0x7f0e0002, strings.getField("lib_title").getInt(null));
+            assertThrows(NoSuchFieldException.class, () -> strings.getField("app_name"));
+            assertArrayEquals(new int[] {0x7f040001, 0x7f040002},
+                    (int[]) loader.loadClass("com.example.lib.R$styleable").getField("LibView").get(null));
+        }
     }
 
     @Test

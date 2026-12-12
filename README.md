@@ -160,8 +160,8 @@ once with L8 and added to the APK. In minified builds, L8 shrinks it to the clas
 ### Annotation processing and KSP
 
 - Java annotation processors go in the `[processor]` section of `jeka.project.deps`, as for any JeKa project.
-- KSP processors run before compilation, on the Kotlin and Java sources and the generated ones (`R`, `BuildConfig`,
-  View Binding), as Room:
+- KSP processors run before compilation, on the Kotlin and Java sources and the generated ones (`BuildConfig`,
+  View Binding), with the `R` classes on their classpath, as Room:
 
   ```properties
   @android.kspProcessors=androidx.room:room-compiler:2.8.5
@@ -275,7 +275,7 @@ jeka maven: publishLocal    # publishes the AAR to the local JeKa repository
 
 ## In the IDE
 
-Generate the sources (`R`, `BuildConfig`, View Binding, KSP) once, then the IDE metadata:
+Generate the sources (`BuildConfig`, View Binding, KSP) and the `R` classes once, then the IDE metadata:
 
 ```shell
 jeka project: compile
@@ -382,7 +382,9 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
    their Android module, or their JVM one.
 3. Adds `android.jar` to the compile classpath, not to the runtime one.
 4. Before compilation, processes the manifest and the resources, and generates the `R` classes. Skipped when the
-   inputs are unchanged.
+   inputs are unchanged. The `R` classes are written as class files (`jeka-output/android/r-classes`), as the
+   Android Gradle plugin does: javac compiles against them, and they are copied with the compiled classes. Each module
+   depends on up to hundreds of `R` classes: as sources, they were 1.15 million lines to compile in AntennaPod.
    - Library: `aapt2 link --static-lib --merge-only` gives the library `R` class (non-final ids, as consumers
      renumber them); the resource references are checked against the AAR dependencies; the `R` classes of the
      dependencies come from their `R.txt`.

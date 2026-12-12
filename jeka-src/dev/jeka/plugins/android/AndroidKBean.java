@@ -333,6 +333,7 @@ public class AndroidKBean extends KBean {
         if (type == Type.APP) {
             AndroidAppBuild build = appBuild(project);
             project.compilation.addSourceGenerator(AndroidLibraryBuild.R_SOURCES_DIR_NAME, build::generateResources);
+            useRClasses(project, build.rClassJar());
             // Android test stubs on the classpath of the local unit tests, and the resources for Robolectric
             project.test.compilation.dependencies.modify(deps -> deps.andFiles(androidJar()));
             project.test.compilation.postCompileActions.append("android-test-config",
@@ -349,6 +350,7 @@ public class AndroidKBean extends KBean {
         }
         AndroidLibraryBuild build = libraryBuild(project);
         project.compilation.addSourceGenerator(AndroidLibraryBuild.R_SOURCES_DIR_NAME, build::generateRClasses);
+        useRClasses(project, build.rClassJar());
         addKspGenerator(project);
         mainArtifactSet = MainArtifact.setExtension(project.pack, "aar");
         if (mainArtifactSet) {
@@ -1203,6 +1205,14 @@ public class AndroidKBean extends KBean {
                     + "from the parent directory, whose _jeka.child-bases lists the app and its features.");
         }
         return result;
+    }
+
+    // The R classes are generated as class files, in a jar compiled against, as by the Android Gradle plugin. Not a
+    // runtime dependency: the app dexes them with its classes, and a library leaves them out of its AAR.
+    private static void useRClasses(JkProject project, Path jar) {
+        Path rClassJar = jar.toAbsolutePath().normalize();
+        project.compilation.dependencies.modify(deps -> deps.andFiles(rClassJar));
+        project.pack.runtimeDependencies.modify(deps -> deps.minus(rClassJar));
     }
 
     // Runs after the other generators: the processed sources may use the R classes
