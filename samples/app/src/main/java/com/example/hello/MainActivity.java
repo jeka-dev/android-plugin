@@ -2,14 +2,16 @@ package com.example.hello;
 
 import android.os.Bundle;
 import android.util.Log;
-import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+
+import com.example.hello.databinding.ActivityMainBinding;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -18,14 +20,13 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
-        TextView asset = findViewById(R.id.asset);
-        asset.setText(readAsset("message.txt"));
-        TextView build = findViewById(R.id.build);
-        build.setText(getString(R.string.build_label) + " (" + BuildConfig.BUILD_TYPE + ", "
+        ActivityMainBinding binding = ActivityMainBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
+        binding.asset.setText(readAsset("message.txt"));
+        binding.build.setText(getString(R.string.build_label) + " (" + BuildConfig.BUILD_TYPE + ", "
                 + BuildConfig.VERSION_NAME + ")");
         Log.i(TAG, "MainActivity created, debug=" + BuildConfig.DEBUG + ", settings from "
-                + BuildConfig.GREETING_SOURCE);
+                + BuildConfig.GREETING_SOURCE + ", on " + LocalDate.now());
     }
 
     private String readAsset(String name) {

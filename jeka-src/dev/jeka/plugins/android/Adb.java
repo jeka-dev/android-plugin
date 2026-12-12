@@ -157,6 +157,59 @@ final class Adb {
         return result.getStdout();
     }
 
+    /**
+     * Returns the hierarchy of the views on the screen, as written by uiautomator.
+     */
+    String uiDump(String serial) {
+        String remote = "/sdcard/jeka-ui-dump.xml";
+        String output = shell(serial, "uiautomator", "dump", remote);
+        if (!output.contains("dumped to")) {
+            throw new IllegalStateException("uiautomator dump failed:\n" + output);
+        }
+        JkProcResult result = process(List.of("-s", serial, "exec-out", "cat", remote)).exec();
+        process(List.of("-s", serial, "shell", "rm", "-f", remote)).exec();
+        if (result.getExitCode() != 0) {
+            throw new IllegalStateException("Cannot read " + remote + ": " + new String(result.getStderr()).trim());
+        }
+        return new String(result.getStdout(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    void tap(String serial, int x, int y) {
+        shell(serial, "input", "tap", Integer.toString(x), Integer.toString(y));
+    }
+
+    void swipe(String serial, int x1, int y1, int x2, int y2, int durationMs) {
+        shell(serial, "input", "swipe", Integer.toString(x1), Integer.toString(y1), Integer.toString(x2),
+                Integer.toString(y2), Integer.toString(durationMs));
+    }
+
+    void text(String serial, String text) {
+        shell(serial, "input", "text", escapeInputText(text));
+    }
+
+    void key(String serial, String key) {
+        String keyCode = key.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!keyCode.matches("\\d+") && !keyCode.startsWith("KEYCODE_")) {
+            keyCode = "KEYCODE_" + keyCode;
+        }
+        shell(serial, "input", "keyevent", keyCode);
+    }
+
+    // 'input text' takes %s for spaces, and the text goes through the device shell
+    static String escapeInputText(String text) {
+        StringBuilder sb = new StringBuilder();
+        for (char c : text.toCharArray()) {
+            if (c == ' ') {
+                sb.append("%s");
+            } else if ("()<>|;&*\\~\"'`$#?![]{}".indexOf(c) >= 0) {
+                sb.append('\\').append(c);
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
     private String shell(String serial, String... command) {
         List<String> args = new ArrayList<>(List.of("-s", serial, "shell"));
         args.addAll(List.of(command));
