@@ -77,6 +77,38 @@ final class ProguardRules {
     private ProguardRules() {
     }
 
+    // The classes to keep in classes.dex below API 21, besides those of the manifest
+    static final String MAIN_DEX_DEFAULT = """
+            # Classes needed to start the app below API 21 (legacy multidex)
+            -keep public class * extends android.app.Instrumentation {
+                <init>();
+                void onCreate(...);
+            }
+            -keep public class * extends android.app.Application {
+                <init>();
+                void attachBaseContext(android.content.Context);
+            }
+            -keep public class * extends android.app.backup.BackupAgent {
+                <init>();
+            }
+            -keep public class * extends java.lang.annotation.Annotation {
+                *;
+            }
+            -keep class androidx.multidex.** {
+                *;
+            }
+            """;
+
+    static Path writeMainDexDefault(Path target) {
+        JkUtilsPath.createDirectories(target.getParent());
+        try {
+            Files.writeString(target, MAIN_DEX_DEFAULT);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return target;
+    }
+
     static Path writeDefault(Path target) {
         JkUtilsPath.createDirectories(target.getParent());
         try {
