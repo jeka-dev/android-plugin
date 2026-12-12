@@ -1,4 +1,5 @@
-# Builds and tests on each push and pull request. On a push of a tag, publishes that version on Maven Central.
+# Builds and tests with JeKa built from its master branch, on each push and pull request: the plugin needs JeKa
+# features not released yet. On a push of a tag, publishes that version on Maven Central.
 
 name: Java Build and Publish
 
@@ -10,7 +11,34 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - run: git fetch --prune --unshallow --tags
-    - name: Build and publish
+
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: 21
+
+    - name: Build JeKa from master
+      run: |
+        git clone --depth 1 https://github.com/jeka-dev/jeka.git "$RUNNER_TEMP/jeka"
+        cd "$RUNNER_TEMP/jeka"
+        echo "JeKa master: $(git rev-parse HEAD)"
+        bash bootstrap.sh project: pack
+        echo "JEKA=$RUNNER_TEMP/jeka/core/jeka-output/distrib/bin/jeka" >> "$GITHUB_ENV"
+
+    - name: Test and pack the plugin
+      run: $JEKA -Djeka.version=. base: test pack --stacktrace
+
+    # The samples use the Android SDK installed on the runner: nothing is downloaded from the SDK repository.
+    - name: Build the samples
+      run: |
+        ls "$ANDROID_HOME/platforms"
+        SDK="-Djeka.version=. -D@android.sdkHome=$ANDROID_HOME --stacktrace"
+        (cd samples/library && $JEKA $SDK project: pack)
+        (cd samples/app && $JEKA $SDK project: pack android: bundle)
+        (cd samples/app && $JEKA $SDK -D@android.buildType=RELEASE project: pack android: bundle)
+
+    - name: Publish
+      if: startsWith(github.ref, 'refs/tags/')
       env:
         JEKA_CENTRAL_PORTAL_USERNAME: ${{ secrets.CENTRAL_PORTAL_USERNAME }}
         JEKA_CENTRAL_PORTAL_PASSWORD: ${{ secrets.CENTRAL_PORTAL_PASSWORD }}
