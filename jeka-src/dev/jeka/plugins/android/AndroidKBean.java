@@ -46,6 +46,18 @@ public class AndroidKBean extends KBean {
     }
 
     /**
+     * Build type of an Android module.
+     */
+    public enum BuildType {
+
+        @JkDoc("Debuggable, signed with the debug key.")
+        DEBUG,
+
+        @JkDoc("Not debuggable, optionally minified, signed with the release key if set.")
+        RELEASE
+    }
+
+    /**
      * URL of Google's Maven repository, holding the AndroidX libraries and the Android build tools.
      */
     public static final String GOOGLE_MAVEN_URL = "https://dl.google.com/android/maven2/";
@@ -59,6 +71,26 @@ public class AndroidKBean extends KBean {
 
     @JkDoc("Application id of an app, identifying it on devices and on Google Play. Default: the namespace.")
     public String applicationId;
+
+    @JkDoc("Build type: DEBUG or RELEASE. Each one has its options, as '@android.release.minify=true'.")
+    public BuildType buildType = BuildType.DEBUG;
+
+    @JkDoc("Options of the DEBUG build type.")
+    public final JkBuildTypeOptions debug = JkBuildTypeOptions.ofDebug();
+
+    @JkDoc("Options of the RELEASE build type.")
+    public final JkBuildTypeOptions release = JkBuildTypeOptions.ofRelease();
+
+    @JkDoc("Generates the BuildConfig class in the namespace: DEBUG, BUILD_TYPE, and APPLICATION_ID, VERSION_CODE " +
+            "and VERSION_NAME for an app. Also generated when buildConfigFields are set.")
+    public boolean buildConfig;
+
+    @JkDoc("Custom fields of the BuildConfig class, as 'String API_URL=\"https://example.com\"; int RETRIES=3'.")
+    public String buildConfigFields;
+
+    @JkDoc("Resources generated for an app, as 'string app_label=Hello; bool feature_enabled=true'. " +
+            "The resources of src/main/res override them.")
+    public String resValues;
 
     @JkDoc("Version of the Android SDK platform to compile against, e.g. '36' or '36.1'.")
     public String compileSdk = "36";
@@ -127,10 +159,13 @@ public class AndroidKBean extends KBean {
         // Classpaths use the jars of AAR dependencies
         project.dependencyResolver.parameters.addResolveResultCustomizer(AarDependencies::withAarsExtracted);
         project.dependencyResolver.parameters.addResolveResultCustomizer(KotlinStdlibAlignment::align);
+        KotlinPlatforms.preferAndroid(project.dependencyResolver.parameters);
 
         // Compiles against android.jar, provided by the device at runtime
         project.compilation.dependencies.modify(deps -> deps.andFiles(androidJar()));
         project.pack.runtimeDependencies.modify(deps -> deps.minus(androidJar()));
+
+        project.compilation.addSourceGenerator("android-buildconfig", this::generateBuildConfig);
 
         if (type == Type.APP) {
             AndroidAppBuild build = appBuild(project);
@@ -195,6 +230,7 @@ public class AndroidKBean extends KBean {
                     ? "<not set>" : resolvedApplicationId());
             print("Version", resolvedVersionName() + " (code " + versionCode + ")");
         }
+        print("Build type", buildTypeName() + describe(buildTypeOptions()));
         print("Compile SDK", compileSdk);
         print("Min SDK", Integer.toString(minSdk));
         if (type == Type.APP) {
@@ -217,6 +253,8 @@ public class AndroidKBean extends KBean {
             print("Manifest", build.sourceManifest() + existence(build.sourceManifest()));
             print("Resources", build.resDir() + existence(build.resDir()));
             print("Assets", build.assetsDir() + existence(build.assetsDir()));
+            Signing.SigningConfig signingConfig = signingConfig();
+            print("Signing", signingConfig == null ? "<none: unsigned>" : signingConfig.toString());
             print("Output APK", build.apkPath().toString());
             print("Output bundle", build.bundlePath().toString());
             print("Device", JkUtilsString.isBlank(device) ? "<the only connected one>" : device);
@@ -231,7 +269,7 @@ public class AndroidKBean extends KBean {
                 ? project.artifactLocator.getMainArtifactPath() : build.aarPath()).toString());
     }
 
-    @JkDoc("Builds the Android App Bundle (AAB) of the app, signed with the debug key, and prints its path.")
+    @JkDoc("Builds the Android App Bundle (AAB) of the app, signed with the key of the build type, and prints its path.")
     public void bundle() {
         AndroidAppBuild build = requireApp("bundle");
         projectKBean.project.compilation.runIfNeeded();
@@ -417,9 +455,88 @@ public class AndroidKBean extends KBean {
         }
 
         @Override
-        public Path keystore() {
-            return Signing.debugKeystore();
+        public String buildTypeName() {
+            return AndroidKBean.this.buildTypeName();
         }
+
+        @Override
+        public JkBuildTypeOptions buildType() {
+            return buildTypeOptions();
+        }
+
+        @Override
+        public Signing.SigningConfig signingConfig() {
+            return AndroidKBean.this.signingConfig();
+        }
+
+        @Override
+        public List<BuildConfigs.Field> resValues() {
+            return BuildConfigs.parseResValues(resValues, buildTypeOptions().resValues);
+        }
+    }
+
+    private String buildTypeName() {
+        return buildType.name().toLowerCase();
+    }
+
+    private JkBuildTypeOptions buildTypeOptions() {
+        return buildType == BuildType.RELEASE ? release : debug;
+    }
+
+    private static String describe(JkBuildTypeOptions options) {
+        StringBuilder sb = new StringBuilder();
+        if (options.debuggable) {
+            sb.append(", debuggable");
+        }
+        if (options.minify) {
+            sb.append(", minified");
+        }
+        if (options.shrinkResources) {
+            sb.append(", resources shrunk");
+        }
+        return sb.isEmpty() ? "" : " (" + sb.substring(2) + ")";
+    }
+
+    // The key of the build type, the debug key for the debug build type, or none
+    private Signing.SigningConfig signingConfig() {
+        JkBuildTypeOptions options = buildTypeOptions();
+        String prefix = "@android." + buildTypeName() + ".";
+        if (JkUtilsString.isBlank(options.keystore)) {
+            return buildType == BuildType.DEBUG ? Signing.SigningConfig.debug() : null;
+        }
+        if (JkUtilsString.isBlank(options.storePassword) || JkUtilsString.isBlank(options.keyAlias)) {
+            throw new IllegalStateException(prefix + "keystore is set: set also " + prefix + "storePassword and "
+                    + prefix + "keyAlias. Read the passwords from environment variables, as "
+                    + prefix + "storePassword=${android.store.password} for ANDROID_STORE_PASSWORD.");
+        }
+        String keyPassword = JkUtilsString.isBlank(options.keyPassword) ? options.storePassword : options.keyPassword;
+        return new Signing.SigningConfig(getBaseDir().resolve(options.keystore.trim()), options.storePassword,
+                options.keyAlias.trim(), keyPassword);
+    }
+
+    private void generateBuildConfig(Path dir) {
+        JkBuildTypeOptions options = buildTypeOptions();
+        List<BuildConfigs.Field> custom = BuildConfigs.parseFields(buildConfigFields, options.buildConfigFields);
+        if (!buildConfig && custom.isEmpty()) {
+            return;
+        }
+        List<BuildConfigs.Field> fields = new java.util.ArrayList<>();
+        fields.add(new BuildConfigs.Field("boolean", "DEBUG", Boolean.toString(options.debuggable)));
+        if (type == Type.APP) {
+            fields.add(new BuildConfigs.Field("String", "APPLICATION_ID",
+                    BuildConfigs.javaString(resolvedApplicationId())));
+        } else {
+            fields.add(new BuildConfigs.Field("String", "LIBRARY_PACKAGE_NAME",
+                    BuildConfigs.javaString(requiredNamespace())));
+        }
+        fields.add(new BuildConfigs.Field("String", "BUILD_TYPE", BuildConfigs.javaString(buildTypeName())));
+        if (type == Type.APP) {
+            fields.add(new BuildConfigs.Field("int", "VERSION_CODE", Integer.toString(versionCode)));
+            fields.add(new BuildConfigs.Field("String", "VERSION_NAME",
+                    BuildConfigs.javaString(resolvedVersionName())));
+        }
+        fields.addAll(custom);
+        BuildConfigs.writeBuildConfig(dir, requiredNamespace(), fields);
     }
 
     private String requiredNamespace() {
@@ -431,7 +548,9 @@ public class AndroidKBean extends KBean {
     }
 
     private String resolvedApplicationId() {
-        return JkUtilsString.isBlank(applicationId) ? requiredNamespace() : applicationId.trim();
+        String base = JkUtilsString.isBlank(applicationId) ? requiredNamespace() : applicationId.trim();
+        String suffix = buildTypeOptions().applicationIdSuffix;
+        return JkUtilsString.isBlank(suffix) ? base : base + suffix.trim();
     }
 
     private int resolvedTargetSdk() {
@@ -449,10 +568,13 @@ public class AndroidKBean extends KBean {
 
     private String resolvedVersionName() {
         if (!JkUtilsString.isBlank(versionName)) {
-            return versionName.trim();
+            String suffix = buildTypeOptions().versionNameSuffix;
+            return versionName.trim() + (JkUtilsString.isBlank(suffix) ? "" : suffix.trim());
         }
         JkVersion version = projectKBean.project.getVersion();
-        return version.isUnspecified() ? "1.0" : version.getValue();
+        String base = version.isUnspecified() ? "1.0" : version.getValue();
+        String suffix = buildTypeOptions().versionNameSuffix;
+        return JkUtilsString.isBlank(suffix) ? base : base + suffix.trim();
     }
 
     private JkAndroidSdk sdk() {

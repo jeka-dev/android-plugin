@@ -115,6 +115,13 @@ final class Aapt2 {
         run(List.of("compile", "--dir", resDir.toString(), "-o", outputZip.toString()));
     }
 
+    /**
+     * Converts linked resources from the proto format to the binary format of APKs.
+     */
+    void convertToBinary(Path protoResources, Path target) {
+        run(List.of("convert", "--output-format", "binary", "-o", target.toString(), protoResources.toString()));
+    }
+
     void link(List<String> args) {
         List<String> all = new ArrayList<>();
         all.add("link");

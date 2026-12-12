@@ -91,6 +91,30 @@ final class Dexer {
         return result;
     }
 
+    /**
+     * Shrinks, optimizes and obfuscates the project classes and the dependency jars with R8, and returns the dex
+     * files, in order. Shrinks the resources too if resources is not null.
+     *
+     * @param resources The proto-format resources to shrink, and the shrunk ones to write, or null.
+     */
+    List<Path> shrink(Path classesJar, List<Path> jars, List<Path> rules, Path mappingFile, Path[] resources,
+                      Path workDir) {
+        List<Path> programJars = jars.stream().map(path -> path.toAbsolutePath().normalize()).distinct().toList();
+        Path outputDir = workDir.resolve("dex");
+        recreate(outputDir);
+        JkUtilsPath.createDirectories(mappingFile.getParent());
+        List<String> args = new ArrayList<>(commonArgs(false));
+        args.addAll(List.of("--output", outputDir.toString(), "--pg-map-output", mappingFile.toString()));
+        rules.forEach(rule -> args.addAll(List.of("--pg-conf", rule.toString())));
+        if (resources != null) {
+            args.addAll(List.of("--android-resources", resources[0].toString(), resources[1].toString()));
+        }
+        args.add(classesJar.toString());
+        programJars.forEach(jar -> args.add(jar.toString()));
+        run("R8", args);
+        return dexFiles(outputDir);
+    }
+
     // The dex files of the dependencies merged into as few files as possible, cached
     private Path mergedDependencies(List<Path> dependencyDexes, boolean debug) {
         String key = AndroidLibraryBuild.sha256(dependencyDexes.stream().map(Path::toString)
@@ -181,9 +205,14 @@ final class Dexer {
         }
     }
 
-    // D8.main() exits the JVM on error: D8.run(D8Command) throws instead. Its diagnostics go to the JeKa log.
     private void run(List<String> args) {
-        JkLog.verbose("d8 %s", String.join(" ", args));
+        run("D8", args);
+    }
+
+    // D8.main() and R8.main() exit the JVM on error: run(command) throws instead. Diagnostics go to the JeKa log.
+    private void run(String tool, List<String> args) {
+        String toolName = tool.toLowerCase();
+        JkLog.verbose("%s %s", toolName, String.join(" ", args));
         ClassLoader classLoader = tools.classLoader(Tools.R8 + ":" + version);
         ClassLoader previous = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(classLoader);
@@ -191,25 +220,25 @@ final class Dexer {
         try {
             Class<?> originClass = classLoader.loadClass("com.android.tools.r8.origin.Origin");
             Class<?> handlerClass = classLoader.loadClass("com.android.tools.r8.DiagnosticsHandler");
-            Class<?> commandClass = classLoader.loadClass("com.android.tools.r8.D8Command");
+            Class<?> commandClass = classLoader.loadClass("com.android.tools.r8." + tool + "Command");
             Object origin = originClass.getMethod("root").invoke(null);
-            Object handler = diagnosticsHandler(handlerClass, errors);
+            Object handler = diagnosticsHandler(handlerClass, errors, toolName);
             Object builder = commandClass.getMethod("parse", String[].class, originClass, handlerClass)
                     .invoke(null, args.toArray(new String[0]), origin, handler);
             Object command = builder.getClass().getMethod("build").invoke(builder);
-            classLoader.loadClass("com.android.tools.r8.D8").getMethod("run", commandClass).invoke(null, command);
+            classLoader.loadClass("com.android.tools.r8." + tool).getMethod("run", commandClass).invoke(null, command);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
             String details = errors.isEmpty() ? String.valueOf(cause.getMessage()) : String.join("\n", errors);
-            throw new IllegalStateException("d8 failed:\n" + details, cause);
+            throw new IllegalStateException(toolName + " failed:\n" + details, cause);
         } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Cannot run d8 " + version, e);
+            throw new IllegalStateException("Cannot run " + toolName + " " + version, e);
         } finally {
             Thread.currentThread().setContextClassLoader(previous);
         }
     }
 
-    private static Object diagnosticsHandler(Class<?> handlerClass, List<String> errors) {
+    private static Object diagnosticsHandler(Class<?> handlerClass, List<String> errors, String toolName) {
         InvocationHandler invocationHandler = (proxy, method, methodArgs) -> {
             String name = method.getName();
             if ((name.equals("error") || name.equals("warning") || name.equals("info"))
@@ -218,7 +247,7 @@ final class Dexer {
                 if (name.equals("error")) {
                     errors.add(message);
                 } else {
-                    JkLog.verbose("d8 %s: %s", name, message);
+                    JkLog.verbose("%s %s: %s", toolName, name, message);
                 }
                 return null;
             }
@@ -228,7 +257,7 @@ final class Dexer {
             return switch (name) {
                 case "hashCode" -> System.identityHashCode(proxy);
                 case "equals" -> proxy == methodArgs[0];
-                case "toString" -> "JeKa d8 diagnostics handler";
+                case "toString" -> "JeKa " + toolName + " diagnostics handler";
                 default -> null;
             };
         };
