@@ -75,6 +75,7 @@ jeka project: pack android: run     # builds, installs and starts the app
 jeka android: install               # installs the APK
 jeka android: logcat                # prints the last log lines of the app
 jeka android: screenshot            # saves a screenshot in jeka-output/android/screenshots/ and prints its path
+jeka android: preview               # renders the Compose previews on the device, as PNGs and an HTML page
 jeka android: uiDump                # saves the views on screen as XML, prints them with the point to tap
 jeka android: input tap=540,1200    # taps, swipes (swipe=x1,y1,x2,y2), types (text=...), presses keys (key=BACK)
 jeka android: stop                  # stops the app
@@ -131,6 +132,15 @@ androidx.compose.ui:ui-tooling-preview:1.11.4
 
 Kotlin sources go in `src/main/kotlin`. Recent AndroidX libraries need a recent `compileSdk`: the build stops and
 lists the libraries needing more than `@android.compileSdk`, read from their AAR metadata.
+
+#### Previews
+
+`jeka project: pack android: preview` renders each top-level `@Preview` function of `src/main/kotlin` on the device
+(or emulator), with the `PreviewActivity` of `androidx.compose.ui:ui-tooling`, which must be a dependency of the
+debug build. It saves a PNG per preview and an `index.html` in `jeka-output/android/previews/`, and prints their
+paths. `@android.previewFilter=Home` renders only the previews whose name contains `Home`. Previews are rendered at
+the size of the device: `widthDp`, `heightDp` and `showBackground` are ignored, and previews declared in classes are
+not found. Rendering on the JVM, without device, is not supported yet.
 
 ### View Binding and core library desugaring
 
@@ -227,6 +237,7 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.viewBinding` | `false` | Generates the View Binding classes. |
 | `@android.coreLibraryDesugaring` | `false` | Desugars the Java library APIs (java.time...) for older Android versions. |
 | `@android.tap`, `swipe`, `text`, `key` | | What `android: input` sends. |
+| `@android.previewFilter` | | Renders only the previews whose function name contains this text. |
 | `@android.emulatorApi` | `36` | API level of the system image of `android: emulator`. |
 | `@android.emulatorImage` | `default` | Kind of system image: `default` (AOSP), `google_apis`, `google_apis_playstore`. |
 | `@android.namespace` | | Package of the `R` class, and of the classes named relatively in the manifest. Required. |

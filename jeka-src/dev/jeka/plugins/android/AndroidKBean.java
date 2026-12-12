@@ -156,6 +156,12 @@ public class AndroidKBean extends KBean {
     @JkDoc("Seconds to wait for the emulator to boot.")
     public int emulatorBootTimeout = 600;
 
+    @JkDoc("For 'android: preview': renders only the previews whose function name contains this text.")
+    public String previewFilter;
+
+    @JkDoc("For 'android: preview': milliseconds to wait for a preview to render before capturing it.")
+    public int previewDelay = 1500;
+
     @JkDoc("Number of log lines printed by 'android: logcat'.")
     public int logcatLines = 200;
 
@@ -412,6 +418,52 @@ public class AndroidKBean extends KBean {
                 .orElseThrow(() -> new IllegalStateException("No emulator running.")) : device.trim();
         adb.killEmulator(serial);
         System.out.println("Emulator stopped: " + serial);
+    }
+
+    @JkDoc("Renders the Compose previews (top-level @Preview functions of src/main/kotlin) on the device: installs " +
+            "the APK built by 'project: pack', shows each preview with the PreviewActivity of " +
+            "androidx.compose.ui:ui-tooling, saves a PNG per preview and an index.html in jeka-output/android/previews, " +
+            "and prints their paths.")
+    public void preview() {
+        AndroidAppBuild build = requireApp("preview");
+        Path merged = build.mergedManifest();
+        try {
+            if (!Files.isRegularFile(merged) || !Files.readString(merged).contains(Previews.PREVIEW_ACTIVITY)) {
+                throw new IllegalStateException("No " + Previews.PREVIEW_ACTIVITY + " in the app: add "
+                        + "androidx.compose.ui:ui-tooling to the dependencies (in debug builds), then run "
+                        + "'jeka project: pack android: preview'.");
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        List<Previews.Preview> previews = Previews.find(getBaseDir().resolve("src/main/kotlin")).stream()
+                .filter(p -> JkUtilsString.isBlank(previewFilter) || p.function().contains(previewFilter.trim()))
+                .toList();
+        if (previews.isEmpty()) {
+            throw new IllegalStateException("No top-level @Preview function found in src/main/kotlin"
+                    + (JkUtilsString.isBlank(previewFilter) ? "." : " matching '" + previewFilter.trim() + "'."));
+        }
+        String serial = installApk(build);
+        Adb adb = adb();
+        Path dir = projectKBean.project.getOutputDir().resolve("android/previews");
+        JkUtilsPath.createDirectories(dir);
+        for (Previews.Preview preview : previews) {
+            adb.start(serial, resolvedApplicationId(), Previews.PREVIEW_ACTIVITY, "composable", preview.composable());
+            try {
+                Thread.sleep(previewDelay);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+            Path png = dir.resolve(Previews.fileName(preview));
+            try {
+                Files.write(png, adb.screenshot(serial));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            System.out.println("Preview " + preview.composable() + ": " + png);
+        }
+        System.out.println("Previews: " + Previews.writeIndex(dir, previews));
     }
 
     @JkDoc("Saves the hierarchy of the views on the screen as XML in jeka-output/android/ui-dumps, prints its " +

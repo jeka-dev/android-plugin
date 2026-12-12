@@ -109,10 +109,17 @@ final class Adb {
     }
 
     void install(String serial, Path apk) {
-        String output = run(List.of("-s", serial, "install", "-r", "-t", apk.toString()), "adb install");
-        if (!output.contains("Success")) {
-            throw new IllegalStateException("adb install failed:\n" + output);
+        JkProcResult result = process(List.of("-s", serial, "install", "-r", "-t", apk.toString())).exec();
+        String output = Tools.join(new String(result.getStdout()).trim(), new String(result.getStderr()).trim());
+        if (result.getExitCode() == 0 && output.contains("Success")) {
+            return;
         }
+        if (output.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE")) {
+            throw new IllegalStateException("The app installed on " + serial + " is signed with another key (e.g. "
+                    + "a release build replaced by a debug one). Uninstall it first, losing its data: "
+                    + "'jeka android: uninstall'.\n" + output);
+        }
+        throw new IllegalStateException("adb install failed (exit code " + result.getExitCode() + "):\n" + output);
     }
 
     /**
@@ -133,6 +140,18 @@ final class Adb {
 
     void start(String serial, String applicationId, String activity) {
         String output = shell(serial, "am", "start", "-W", "-n", applicationId + "/" + activity);
+        if (output.contains("Error")) {
+            throw new IllegalStateException("Cannot start " + applicationId + "/" + activity + ":\n" + output);
+        }
+    }
+
+    /**
+     * Starts an activity with a string extra in a new process (the app is stopped first, so that a running instance
+     * doesn't ignore the extra), and waits until it is displayed.
+     */
+    void start(String serial, String applicationId, String activity, String extraKey, String extraValue) {
+        String output = shell(serial, "am", "start", "-S", "-W", "-n", applicationId + "/" + activity,
+                "--es", extraKey, extraValue);
         if (output.contains("Error")) {
             throw new IllegalStateException("Cannot start " + applicationId + "/" + activity + ":\n" + output);
         }

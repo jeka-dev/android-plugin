@@ -2,3 +2,5 @@
 androidx.activity:activity-compose:1.11.0
 androidx.compose.material3:material3:1.4.0
 androidx.compose.ui:ui-tooling-preview:1.11.4
+# Shows the previews on a device ('android: preview'): for debug builds
+androidx.compose.ui:ui-tooling:1.11.4
