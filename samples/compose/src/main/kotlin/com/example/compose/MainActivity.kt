@@ -59,3 +59,11 @@ fun CounterPreview() {
         Counter(title = "Preview")
     }
 }
+
+@Preview(showBackground = true, widthDp = 320)
+@Composable
+fun LongTitlePreview() {
+    MaterialTheme {
+        Counter(title = "A longer title, to check how it wraps")
+    }
+}
