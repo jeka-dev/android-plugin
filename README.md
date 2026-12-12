@@ -3,13 +3,16 @@
 # Android plugin for JeKa
 
 Builds Android libraries (AAR) and applications (APK, AAB) with [JeKa](https://jeka.dev), and drives devices and
-emulators, from the command line, without Android Studio and without installing the Android SDK.
+emulators, without Android Studio and without installing the Android SDK.
 
-The plugin is designed for terminals, scripts and AI agents: plain output, clear errors, non-zero exit codes, and
-outputs written to known paths. The roadmap (previews, flavors, tests…) is in
-[#1](https://github.com/jeka-dev/android-plugin/issues/1).
+Use it from the command line, or from your IDE: IntelliJ IDEA (with the
+[JeKa plugin](https://plugins.jetbrains.com/plugin/24505-jeka) or `jeka intellij: sync`), VS Code (with the Java
+extension, after `jeka eclipse: sync`) or Eclipse. See [In the IDE](#in-the-ide).
 
-> **Status: phases 1 to 3, libraries and applications, debug and release.** Not released yet.
+The plugin is designed for terminals, scripts and AI agents too: plain output, clear errors, non-zero exit codes,
+and outputs written to known paths. The roadmap is in [#1](https://github.com/jeka-dev/android-plugin/issues/1).
+
+> **Status: all the phases of the roadmap.** Not released yet.
 > It needs JeKa 0.11.80 or greater (not released yet): with older versions, the AAR dependencies declared without
 > `<type>aar</type>` are not found or found in two versions, the code of Kotlin Multiplatform dependencies is
 > missing, and the AAR can't be published.
@@ -269,6 +272,25 @@ jeka.classpath=dev.jeka:android-plugin:<version>
 jeka project: pack          # creates jeka-output/<moduleId>.aar
 jeka maven: publishLocal    # publishes the AAR to the local JeKa repository
 ```
+
+## In the IDE
+
+Generate the sources (`R`, `BuildConfig`, View Binding, KSP) once, then the IDE metadata:
+
+```shell
+jeka project: compile
+jeka intellij: sync     # IntelliJ IDEA: .idea/*.iml
+jeka eclipse: sync      # VS Code (Java extension) and Eclipse: .classpath and .project
+```
+
+The IDE then gets the `android.jar` of the platform, the AAR dependencies, the source folders of the build type and
+flavors, and the generated sources (Eclipse metadata from JeKa 0.11.80): completion, navigation and refactoring work as in any Java or Kotlin project.
+Run the `jeka` commands from the IDE's terminal or run configurations, and sync again after changing the
+dependencies or the resources' ids.
+
+The IDE sees the project as a plain Java or Kotlin one: there is no layout editor, no Compose preview pane and no
+Android run configuration, which come with Android Studio's Gradle support. Use `android: run`, `android: previews`
+and `android: screenshot` instead.
 
 ## Layout
 
