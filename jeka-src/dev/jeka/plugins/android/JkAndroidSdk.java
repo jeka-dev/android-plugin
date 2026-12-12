@@ -269,6 +269,43 @@ public final class JkAndroidSdk {
         }
     }
 
+    // ----------------------------------- NDK and CMake -----------------------------------------
+
+    /**
+     * Returns the directory of the specified NDK, downloading it first if needed.
+     */
+    public Path getNdk(String version) {
+        Path dir = getRootDir().resolve("ndk").resolve(version);
+        if (Files.isRegularFile(dir.resolve("source.properties"))) {
+            return dir;
+        }
+        if (isLocal()) {
+            throw new IllegalStateException("NDK " + version + " is not installed in " + sdkHome + ". Install it "
+                    + "with: sdkmanager \"ndk;" + version + "\", or remove @android.sdkHome to let JeKa download it.");
+        }
+        checkLicenseAccepted("the Android NDK " + version);
+        downloadPackage("ndk;" + version, "source.properties", dir);
+        return dir;
+    }
+
+    /**
+     * Returns the directory of the specified CMake (with Ninja), downloading it first if needed.
+     */
+    public Path getCmake(String version) {
+        Path dir = getRootDir().resolve("cmake").resolve(version);
+        String executable = JkUtilsSystem.IS_WINDOWS ? "bin/cmake.exe" : "bin/cmake";
+        if (Files.isRegularFile(dir.resolve(executable))) {
+            return dir;
+        }
+        if (isLocal()) {
+            throw new IllegalStateException("CMake " + version + " is not installed in " + sdkHome + ". Install it "
+                    + "with: sdkmanager \"cmake;" + version + "\", or remove @android.sdkHome to let JeKa download it.");
+        }
+        checkLicenseAccepted("CMake " + version);
+        downloadPackage("cmake;" + version, executable, dir);
+        return dir;
+    }
+
     // ----------------------------------- Emulator ----------------------------------------------
 
     /**

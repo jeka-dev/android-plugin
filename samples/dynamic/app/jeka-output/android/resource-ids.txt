@@ -1,0 +1,3 @@
+com.example.dynamic:string/shared = 0x7f010002
+com.example.dynamic:string/feature_title = 0x7f010001
+com.example.dynamic:string/app_name = 0x7f010000

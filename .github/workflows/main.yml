@@ -42,6 +42,11 @@ jobs:
         (cd samples/app && $JEKA $SDK -D@android.buildType=RELEASE project: pack android: bundle)
         (cd samples/flavors && $JEKA $SDK android: variants project: pack)
         (cd samples/flavors && $JEKA $SDK -D@android.flavor=paid -D@android.buildType=RELEASE project: pack)
+        (cd samples/modules && $JEKA $SDK project: pack)
+        (cd samples/dynamic && $JEKA $SDK project: pack android: bundle)
+        # The NDK and CMake installed on the runner
+        NDK=$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1); CMAKE=$(ls "$ANDROID_HOME/cmake" | sort -V | tail -1)
+        (cd samples/native && $JEKA $SDK -D@android.ndkVersion=$NDK -D@android.cmakeVersion=$CMAKE -D@android.abiSplits=true project: pack)
         (cd samples/compose && $JEKA $SDK project: pack)
         (cd samples/compose && $JEKA $SDK -D@android.buildType=RELEASE -D@android.release.minify=true project: pack)
 

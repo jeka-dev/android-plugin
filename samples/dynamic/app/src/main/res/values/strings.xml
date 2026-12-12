@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Dynamic</string>
+    <!-- Title of the feature module: in the base app, as Google Play requires -->
+    <string name="feature_title">Feature</string>
+    <string name="shared">Shared by the base app</string>
+</resources>

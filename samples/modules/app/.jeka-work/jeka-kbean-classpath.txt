@@ -1,0 +1,1 @@
+/private/tmp/claude-501/-Users-jerome-IdeaProjects-jeka/ef784836-05fc-44cb-bd0e-d0313f4b3ed0/scratchpad/ap/samples/modules/app/../../../.jeka-work/jeka-src-classes:/private/tmp/claude-501/-Users-jerome-IdeaProjects-jeka/ef784836-05fc-44cb-bd0e-d0313f4b3ed0/scratchpad/jeka/core/jeka-output/distrib/bin/dev.jeka.jeka-core.jar

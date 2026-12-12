@@ -132,7 +132,7 @@ final class AndroidManifests {
         write(document, target);
     }
 
-    private static void expandClassNames(Element element, String namespace) {
+    static void expandClassNames(Element element, String namespace) {
         if (COMPONENT_TAGS.contains(element.getTagName())) {
             for (String attribute : CLASS_ATTRIBUTES) {
                 String value = element.getAttributeNS(ANDROID_NS, attribute);
