@@ -1,5 +1,7 @@
 package dev.jeka.plugins.android;
 
+import java.nio.file.StandardCopyOption;
+
 import dev.jeka.core.api.depmanagement.JkDependencySet;
 import dev.jeka.core.api.depmanagement.resolution.JkResolveResult;
 import dev.jeka.core.api.file.JkPathTree;
@@ -110,8 +112,9 @@ final class InstrumentedTests {
         }
         aapt2.link(linkArgs);
 
-        // R classes of the test AARs, then the tests
-        Path generated = workDir.resolve("generated");
+        // R classes of the test AARs, as class files, then the tests
+        Path rClassDir = workDir.resolve("r-classes");
+        JkPathTree.of(rClassDir).createIfNotExist().deleteContent();
         Map<String, String> values = Files.isRegularFile(rTxt) ? RClassWriter.readValues(rTxt) : Map.of();
         for (AarArchive aar : testOnlyAars) {
             String packageName = aar.packageName();
@@ -119,17 +122,18 @@ final class InstrumentedTests {
                 RClassWriter writer = RClassWriter.withValuesOf(values);
                 writer.addSymbols(aar.rTxt());
                 if (!writer.isEmpty()) {
-                    writer.write(generated, packageName);
+                    writer.writeClasses(rClassDir, packageName);
                 }
             }
         }
         Path classDir = workDir.resolve("classes");
         List<Path> classpath = new ArrayList<>();
+        classpath.add(rClassDir);
         classpath.add(project.compilation.layout.resolveClassDir());
         classpath.addAll(project.compilation.resolveDependenciesAsFiles());
         classpath.addAll(testFiles);
         JkJavaCompileSpec spec = JkJavaCompileSpec.of()
-                .setSources(JkPathTreeSet.ofRoots(sourceDir(), generated))
+                .setSources(JkPathTreeSet.ofRoots(sourceDir()))
                 .setClasspath(classpath)
                 .setOutputDir(classDir);
         JkJavaVersion javaVersion = project.getJvmTargetVersion() == null ? JkJavaVersion.V17
@@ -139,7 +143,8 @@ final class InstrumentedTests {
             throw new IllegalStateException("Compilation of the instrumented tests failed.");
         }
 
-        // Dex and package
+        // Dex and package, with the R classes of the test AARs
+        JkPathTree.of(rClassDir).copyTo(classDir, StandardCopyOption.REPLACE_EXISTING);
         Path classesJar = workDir.resolve("classes.jar");
         try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(classesJar))) {
             for (Path file : Zips.sortedFiles(classDir)) {

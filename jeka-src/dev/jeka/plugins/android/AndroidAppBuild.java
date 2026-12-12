@@ -1,5 +1,6 @@
 package dev.jeka.plugins.android;
 
+import dev.jeka.core.api.file.JkPathFile;
 import dev.jeka.core.api.file.JkPathTree;
 import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.system.JkLog;
@@ -119,6 +120,14 @@ final class AndroidAppBuild {
         return result;
     }
 
+    /**
+     * The jar of the R classes of the app and of its AAR dependencies: compiled against, and dexed with the classes of
+     * the app.
+     */
+    Path rClassJar() {
+        return workDir().resolve("r-classes.jar");
+    }
+
     // Resources generated from @android.resValues
     private Path generatedResDir() {
         return workDir().resolve("generated-res");
@@ -166,7 +175,7 @@ final class AndroidAppBuild {
         Path fingerprintFile = workDir().resolve("resources-fingerprint.txt");
         String fingerprint = resourcesFingerprint(aars, androidJar);
         if (fingerprint.equals(AndroidLibraryBuild.readQuietly(fingerprintFile))
-                && Files.isRegularFile(linkedResources()) && Files.isDirectory(generatedSourceDir)) {
+                && Files.isRegularFile(linkedResources()) && Files.isRegularFile(rClassJar())) {
             JkLog.info("Android resources are up to date.");
             return;
         }
@@ -188,11 +197,7 @@ final class AndroidAppBuild {
             aapt2.compileDir(generatedResDir(), compiledGeneratedRes());
         }
         List<String> args = linkArgs(aapt2, aars, androidJar);
-        args.addAll(List.of("--java", generatedSourceDir.toString(),
-                "--custom-package", settings.namespace(),
-                // Non-final ids, as the Android Gradle plugin since 8.0: javac doesn't inline them, so R8 sees the
-                // resources used by the code and its resource shrinker keeps them
-                "--non-final-ids",
+        args.addAll(List.of(
                 "--emit-ids", stableIds().toString(),
                 "--output-text-symbols", workDir().resolve("R.txt").toString(),
                 "--proguard", aaptRules().toString(),
@@ -212,18 +217,28 @@ final class AndroidAppBuild {
                 packagesWithoutSymbols.add(packageName);
             }
         }
-        if (!packagesWithoutSymbols.isEmpty()) {
-            args.addAll(List.of("--extra-packages", String.join(":", packagesWithoutSymbols)));
-        }
         aapt2.link(args);
 
-        // R classes of the AARs: their own symbols, with the ids of the app, non-final as the app one
-        Map<String, String> appValues = RClassWriter.readValues(workDir().resolve("R.txt"));
+        // R classes, written as class files. Non-final fields, as the Android Gradle plugin since 8.0: javac doesn't
+        // inline them, so R8 sees the resources used by the code and its resource shrinker keeps them.
+        // The R class of the app, and of the AARs without symbol file: all the resources
+        Path appRTxt = workDir().resolve("R.txt");
+        List<String> fullPackages = new ArrayList<>(List.of(settings.namespace()));
+        fullPackages.addAll(packagesWithoutSymbols);
+        Map<String, byte[]> classFiles = new LinkedHashMap<>();
+        for (String packageName : fullPackages) {
+            RClassWriter writer = new RClassWriter();
+            writer.addSymbols(appRTxt);
+            classFiles.putAll(writer.classFiles(packageName));
+        }
+        // R classes of the AARs: their own symbols, with the ids of the app
+        Map<String, String> appValues = RClassWriter.readValues(appRTxt);
         aarsByPackage.forEach((packageName, packageAars) -> {
             RClassWriter writer = RClassWriter.withValuesOf(appValues);
             packageAars.forEach(aar -> writer.addSymbols(aar.rTxt()));
-            writer.write(generatedSourceDir, packageName);
+            classFiles.putAll(writer.classFiles(packageName));
         });
+        RClassWriter.writeJar(rClassJar(), classFiles);
         JkLog.info("Resources linked for %s, with %s AAR dependencies.", settings.applicationId(), aars.size());
         AndroidLibraryBuild.writeQuietly(fingerprintFile, fingerprint);
     }
@@ -427,7 +442,7 @@ final class AndroidAppBuild {
      */
     private void dex(Path[] resourcesToShrink) {
         Path classesJar = workDir().resolve("classes.jar");
-        writeClassesJar(project.compilation.layout.resolveClassDir(), classesJar);
+        writeClassesJar(project.compilation.layout.resolveClassDir(), rClassJar(), classesJar);
         List<Path> jars = runtimeClasspath().stream()
                 .filter(path -> path.getFileName().toString().endsWith(".jar"))
                 .filter(Files::isRegularFile)
@@ -482,14 +497,28 @@ final class AndroidAppBuild {
         return result;
     }
 
-    private static void writeClassesJar(Path classDir, Path target) {
+    // The classes of the app and its R classes
+    private static void writeClassesJar(Path classDir, Path rClassJar, Path target) {
         JkUtilsPath.createDirectories(target.getParent());
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(target))) {
+            Set<String> names = new HashSet<>();
             if (Files.isDirectory(classDir)) {
                 for (Path file : Zips.sortedFiles(classDir)) {
                     String name = Zips.relativePath(classDir, file);
                     if (name.endsWith(".class")) {
                         Zips.putFile(zip, name, file);
+                        names.add(name);
+                    }
+                }
+            }
+            if (Files.isRegularFile(rClassJar)) {
+                try (ZipFile rClasses = new ZipFile(rClassJar.toFile())) {
+                    for (ZipEntry entry : rClasses.stream().filter(e -> !e.isDirectory()).toList()) {
+                        if (names.add(entry.getName())) {
+                            try (InputStream in = rClasses.getInputStream(entry)) {
+                                Zips.putBytes(zip, entry.getName(), in.readAllBytes(), true);
+                            }
+                        }
                     }
                 }
             }
@@ -676,6 +705,8 @@ final class AndroidAppBuild {
         sb.append("dexer=").append(settings.dexer().version()).append('\n');
         sb.append("desugaring=").append(settings.desugaring()).append('\n');
         sb.append("classes=").append(checksum(project.compilation.layout.resolveClassDir())).append('\n');
+        sb.append("r-classes=").append(Files.isRegularFile(rClassJar())
+                ? JkPathFile.of(rClassJar()).getChecksum("SHA-256") : "none").append('\n');
         sb.append("resources=").append(fileStamp(linkedResources())).append('\n');
         if (buildType.minify && buildType.proguardFiles != null) {
             for (String file : buildType.proguardFiles.trim().split("\\s+")) {

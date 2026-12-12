@@ -87,8 +87,11 @@ final class AndroidLibraryBuild {
         return project.artifactLocator.getArtifactPath("", "aar");
     }
 
-    private Path rSourceDir() {
-        return project.compilation.layout.resolveGeneratedSourceDir().resolve(R_SOURCES_DIR_NAME);
+    /**
+     * The jar of the R classes of the library and of its AAR dependencies, compiled against: not packed in the AAR.
+     */
+    Path rClassJar() {
+        return workDir().resolve("r-classes.jar");
     }
 
     // ----------------------------------- R generation ------------------------------------------
@@ -104,7 +107,7 @@ final class AndroidLibraryBuild {
         Path fingerprintFile = workDir().resolve("resources-fingerprint.txt");
         String fingerprint = resourcesFingerprint(aars, androidJar);
         if (fingerprint.equals(readQuietly(fingerprintFile)) && Files.isRegularFile(rTxt())
-                && Files.isDirectory(generatedSourceDir)) {
+                && Files.isRegularFile(rClassJar())) {
             JkLog.info("Android resources are up to date.");
             return;
         }
@@ -136,7 +139,6 @@ final class AndroidLibraryBuild {
                 "-I", androidJar.toString(),
                 "--manifest", processedManifest().toString(),
                 "--auto-add-overlay", "--non-final-ids",
-                "--java", generatedSourceDir.toString(),
                 "--output-text-symbols", rTxt().toString(),
                 "-o", workDir().resolve("resources.ap_").toString()));
         List<Path> compiledResources = new ArrayList<>();
@@ -162,10 +164,10 @@ final class AndroidLibraryBuild {
                     .map(AarArchive::rTxt)
                     .filter(Files::isRegularFile)
                     .toList());
-            RClassWriter writer = new RClassWriter();
-            writer.addSymbols(rTxt());
-            writer.write(generatedSourceDir, settings.namespace());
         }
+        RClassWriter ownWriter = new RClassWriter();
+        ownWriter.addSymbols(rTxt());
+        Map<String, byte[]> classFiles = new LinkedHashMap<>(ownWriter.classFiles(settings.namespace()));
 
         // R classes of the AAR dependencies, to compile against
         Map<String, RClassWriter> writers = new LinkedHashMap<>();
@@ -176,7 +178,8 @@ final class AndroidLibraryBuild {
             }
             writers.computeIfAbsent(packageName, k -> new RClassWriter()).addSymbols(aar.rTxt());
         }
-        writers.forEach((packageName, writer) -> writer.write(generatedSourceDir, packageName));
+        writers.forEach((packageName, writer) -> classFiles.putAll(writer.classFiles(packageName)));
+        RClassWriter.writeJar(rClassJar(), classFiles);
         JkLog.info("R classes generated for %s and %s AAR dependencies.", settings.namespace(), writers.size());
         writeQuietly(fingerprintFile, fingerprint);
     }
@@ -274,21 +277,10 @@ final class AndroidLibraryBuild {
         JkLog.info("AAR created at %s", target);
     }
 
-    // The R classes are generated again by the consumers of the library: they must not be in the AAR
+    // The R classes are generated again by the consumers of the library: they must not be in the AAR. They are in
+    // their own jar; those of the namespace are left out in case the sources hold one.
     private Set<String> rPackagePaths() {
-        Path rSourceDir = rSourceDir();
-        if (!Files.isDirectory(rSourceDir)) {
-            return Set.of(settings.namespace().replace('.', '/'));
-        }
-        try (Stream<Path> files = Files.walk(rSourceDir)) {
-            Set<String> result = files.filter(path -> path.getFileName().toString().equals("R.java"))
-                    .map(path -> rSourceDir.relativize(path.getParent()).toString().replace('\\', '/'))
-                    .collect(Collectors.toCollection(TreeSet::new));
-            result.add(settings.namespace().replace('.', '/'));
-            return result;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return Set.of(settings.namespace().replace('.', '/'));
     }
 
     static boolean isRClass(String relativePath, Set<String> rPackagePaths) {
