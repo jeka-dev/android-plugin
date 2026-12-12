@@ -369,6 +369,10 @@ public class AndroidKBean extends KBean {
         AndroidLibraryBuild build = libraryBuild(project);
         project.compilation.addSourceGenerator(AndroidLibraryBuild.R_SOURCES_DIR_NAME, build::generateRClasses);
         useRClasses(project, build.rClassJar());
+        // Android test stubs on the classpath of the local unit tests, and the resources for Robolectric
+        project.test.compilation.dependencies.modify(deps -> deps.andFiles(androidJar()));
+        project.test.compilation.postCompileActions.append("android-test-config",
+                () -> build.writeTestConfig(project.test.compilation.layout.resolveClassDir()));
         addKspGenerator(project);
         mainArtifactSet = MainArtifact.setExtension(project.pack, "aar");
         if (mainArtifactSet) {

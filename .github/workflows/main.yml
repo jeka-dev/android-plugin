@@ -37,7 +37,7 @@ jobs:
       run: |
         ls "$ANDROID_HOME/platforms"
         SDK="-Djeka.version=. -D@android.sdkHome=$ANDROID_HOME --stacktrace"
-        (cd samples/library && $JEKA $SDK project: pack)
+        (cd samples/library && $JEKA $SDK project: test pack)
         (cd samples/app && $JEKA $SDK project: test pack android: bundle lint)
         (cd samples/app && $JEKA $SDK -D@android.buildType=RELEASE project: pack android: bundle)
         (cd samples/flavors && $JEKA $SDK android: variants project: pack)

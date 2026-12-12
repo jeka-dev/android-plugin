@@ -211,7 +211,9 @@ elements of a flavor manifest replace those of the same tag and `android:name`.
 - **Local unit tests** (`src/test/java`, `src/test/kotlin`) run on the JVM with `jeka project: test`, with
   `android.jar` on their classpath. For Robolectric, add `org.robolectric:robolectric`, `junit:junit` and
   `org.junit.vintage:junit-vintage-engine` to the `[test]` dependencies: the plugin writes the
-  `com/android/tools/test_config.properties` read by Robolectric (resources, merged manifest and assets of the app).
+  `com/android/tools/test_config.properties` read by Robolectric: the resources, manifest and assets of the app, or
+  of the library, and those of their AAR dependencies, as `includeAndroidResources` in Gradle. In a library, the
+  unit tests get `R` classes with the ids of these resources.
 - **Instrumented tests** (`src/androidTest/java`) run on the device with `jeka project: pack android: connectedTest`:
   the plugin builds the test APK, with `@android.androidTestDependencies` (default `androidx.test:runner` and
   `androidx.test.ext:junit`) pinned to the versions of the app, and the resources and assets of `src/androidTest`,

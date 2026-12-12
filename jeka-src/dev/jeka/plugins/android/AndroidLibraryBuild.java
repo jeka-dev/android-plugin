@@ -279,6 +279,79 @@ final class AndroidLibraryBuild {
         return sha256(sb.toString());
     }
 
+    // ----------------------------------- Unit tests --------------------------------------------
+
+    /**
+     * Gives the resources and assets of the library, and of its AAR dependencies, to the local unit tests, as
+     * 'includeAndroidResources' in Gradle: links them as for an app, writes the R classes with the ids of this link
+     * among the test classes (they come first on the test classpath), and writes the
+     * <i>com/android/tools/test_config.properties</i> file read by Robolectric.
+     */
+    void writeTestConfig(Path testClassDir) {
+        if (!Files.isRegularFile(processedManifest())) {
+            return;
+        }
+        Path testWorkDir = workDir().resolve("unit-tests");
+        JkPathTree.of(testWorkDir).createIfNotExist().deleteContent();
+        List<AarArchive> aars = AarDependencies.aarsOf(project.test.compilation.resolveDependenciesAsFiles());
+        // Assets of the AARs, then of the library: in the resource APK, where Robolectric reads them
+        Path assets = testWorkDir.resolve("merged-assets");
+        List<Path> assetDirs = new ArrayList<>();
+        aars.forEach(aar -> assetDirs.add(aar.getDir().resolve("assets")));
+        sourceSetDirs().forEach(dir -> assetDirs.add(dir.resolve("assets")));
+        SourceSetMerger.mergeAssets(assetDirs, assets);
+
+        Aapt2 aapt2 = settings.aapt2();
+        Path resources = testWorkDir.resolve("resources.ap_");
+        Path rTxt = testWorkDir.resolve("R.txt");
+        List<String> args = new ArrayList<>(List.of("-I", settings.androidJar().toString(),
+                "--manifest", processedManifest().toString(), "--auto-add-overlay", "--non-final-ids",
+                "--output-text-symbols", rTxt.toString(), "-o", resources.toString()));
+        if (hasFiles(assets)) {
+            args.addAll(List.of("-A", assets.toString()));
+        }
+        for (AarArchive aar : aars) {
+            if (aar.hasResources() && !settings.namespace().equals(aar.packageName())) {
+                args.addAll(List.of("-R", aar.compiledResources(aapt2).toString()));
+            }
+        }
+        // The resources of the library override those of its dependencies
+        for (String compiled : List.of("compiled-res.zip", "compiled-generated-res.zip")) {
+            if (Files.isRegularFile(workDir().resolve(compiled))) {
+                args.addAll(List.of("-R", workDir().resolve(compiled).toString()));
+            }
+        }
+        aapt2.link(args);
+
+        // R classes with the ids of this link: the library, and its AARs
+        Map<String, String> values = RClassWriter.readValues(rTxt);
+        RClassWriter libraryWriter = new RClassWriter();
+        libraryWriter.addSymbols(rTxt);
+        libraryWriter.writeClasses(testClassDir, settings.namespace());
+        Map<String, RClassWriter> writers = new LinkedHashMap<>();
+        for (AarArchive aar : aars) {
+            String packageName = aar.packageName();
+            if (packageName == null || packageName.equals(settings.namespace())) {
+                continue;
+            }
+            RClassWriter writer = writers.computeIfAbsent(packageName, k -> RClassWriter.withValuesOf(values));
+            writer.addSymbols(Files.isRegularFile(aar.rTxt()) ? aar.rTxt() : rTxt);
+        }
+        writers.forEach((packageName, writer) -> writer.writeClasses(testClassDir, packageName));
+
+        Path file = testClassDir.resolve("com/android/tools/test_config.properties");
+        JkUtilsPath.createDirectories(file.getParent());
+        writeQuietly(file, "android_resource_apk=" + escape(resources) + "\n"
+                + "android_merged_manifest=" + escape(processedManifest()) + "\n"
+                + "android_merged_assets=" + escape(assets) + "\n"
+                + "android_custom_package=" + settings.namespace() + "\n");
+    }
+
+    // Properties file escaping of a path, as Windows backslashes
+    private static String escape(Path path) {
+        return path.toAbsolutePath().toString().replace("\\", "\\\\").replace(":", "\\:");
+    }
+
     // ----------------------------------- AAR packaging -----------------------------------------
 
     /**
