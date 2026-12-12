@@ -1,5 +1,6 @@
 package dev.jeka.plugins.android;
 
+import dev.jeka.core.api.depmanagement.JkDependency;
 import dev.jeka.core.api.depmanagement.JkRepo;
 import dev.jeka.core.api.depmanagement.JkVersion;
 import dev.jeka.core.api.depmanagement.artifact.JkArtifactId;
@@ -28,6 +29,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -180,6 +182,11 @@ public class AndroidKBean extends KBean {
     @JkDoc("API level an app targets, written in the manifest. Default: the API level of compileSdk.")
     public Integer targetSdk;
 
+    @JkDoc("Resource configurations an app keeps, comma-separated, as 'en,fr,pt-rBR': the resources of the other " +
+            "languages, including those of the dependencies, are left out of the APK, as resourceConfigurations " +
+            "(or localeFilters) in Gradle. Default: all.")
+    public String resourceConfigurations;
+
     @JkDoc("Version code of an app: a positive integer, greater for each new version published.")
     public int versionCode = 1;
 
@@ -227,11 +234,21 @@ public class AndroidKBean extends KBean {
     @JkDoc("For 'android: connectedTest': runs only this test class, or 'class#method'.")
     public String testClass;
 
+    @JkDoc("For 'android: connectedTest': disables the window and transition animations during the tests " +
+            "(am instrument --no-window-animation), as animationsDisabled in Gradle: Espresso needs them off.")
+    public boolean testAnimationsDisabled;
+
     @JkDoc("For 'android: lint': fails the build when Lint reports errors.")
     public boolean lintFailOnError = true;
 
     @JkDoc("For 'android: lint': treats the warnings as errors.")
     public boolean lintWarningsAsErrors;
+
+    @JkDoc("For 'android: lint': ids of the checks to disable, comma-separated, as 'CheckResult,InflateParams'.")
+    public String lintDisable;
+
+    @JkDoc("For 'android: lint': a lint.xml configuration file, relative to the base dir, as 'lint.xml'.")
+    public String lintConfig;
 
     @JkDoc("Version of Android Lint, from Google's Maven repository (com.android.tools.lint:lint).")
     public String lintVersion = AndroidAppBuild.MANIFEST_MERGER_DEFAULT_VERSION;
@@ -303,8 +320,9 @@ public class AndroidKBean extends KBean {
             }
         }
         project.compilation.dependencies.modify(deps -> {
-            for (String coordinate : variantDependencies()) {
-                deps = deps.and(coordinate);
+            for (String dependency : variantDependencies()) {
+                deps = JkDependency.isCoordinate(dependency) ? deps.and(dependency)
+                        : deps.and(moduleDependency(dependency));
             }
             return deps;
         });
@@ -725,7 +743,7 @@ public class AndroidKBean extends KBean {
         String serial = installApk(build);
         adb.install(serial, testApk);
         String output = adb.instrument(serial, tests.testApplicationId(), InstrumentedTests.RUNNER,
-                JkUtilsString.isBlank(testClass) ? null : testClass.trim());
+                JkUtilsString.isBlank(testClass) ? null : testClass.trim(), testAnimationsDisabled);
         InstrumentedTests.Results results = InstrumentedTests.parse(output);
         String report = InstrumentedTests.format(results);
         Path reportFile = projectKBean.project.getOutputDir().resolve("android/test-results/connected.txt");
@@ -755,7 +773,7 @@ public class AndroidKBean extends KBean {
             sourceSetDirs = new Settings().sourceSetDirs();
             mergedManifest = appBuild(project).mergedManifest();
         } else {
-            sourceSetDirs = List.of(getBaseDir().resolve("src/main"));
+            sourceSetDirs = new Settings().sourceSetDirs();
             mergedManifest = libraryBuild(project).processedManifest();
         }
         Path androidJar = androidJar();
@@ -769,8 +787,11 @@ public class AndroidKBean extends KBean {
                 type == Type.APP ? appBuild(project).processedMainManifest() : null,
                 javaVersion == null ? null : javaVersion.toString(), sourceSetDirs, mergedManifest,
                 project.compilation.layout.resolveClassDir(), lintSources(project), classpath);
+        List<String> disabled = JkUtilsString.isBlank(lintDisable) ? List.of()
+                : Arrays.stream(lintDisable.split("[,\\s]+")).filter(id -> !id.isEmpty()).toList();
+        Path config = JkUtilsString.isBlank(lintConfig) ? null : getBaseDir().resolve(lintConfig.trim());
         Lint.Report report = new Lint(project, tools(), lintVersion).run(descriptor, sdk.getRootDir(),
-                lintWarningsAsErrors);
+                lintWarningsAsErrors, disabled, config);
         try {
             System.out.println(Files.readString(report.textReport()).trim());
         } catch (IOException e) {
@@ -909,6 +930,13 @@ public class AndroidKBean extends KBean {
     }
 
     private class Settings implements AndroidAppBuild.AppSettings {
+
+        @Override
+        public List<String> resourceConfigurations() {
+            return JkUtilsString.isBlank(resourceConfigurations) ? List.of()
+                    : Arrays.stream(resourceConfigurations.split(",")).map(String::trim)
+                    .filter(config -> !config.isEmpty()).toList();
+        }
 
         @Override
         public boolean transitiveRClass() {
@@ -1134,7 +1162,9 @@ public class AndroidKBean extends KBean {
             return;
         }
         List<BuildConfigs.Field> fields = new java.util.ArrayList<>();
-        fields.add(new BuildConfigs.Field("boolean", "DEBUG", Boolean.toString(options.debuggable)));
+        // Not a constant, as the Android Gradle plugin: javac doesn't remove the code depending on it
+        fields.add(new BuildConfigs.Field("boolean", "DEBUG",
+                "Boolean.parseBoolean(\"" + options.debuggable + "\")"));
         if (type == Type.APP) {
             fields.add(new BuildConfigs.Field("String", "APPLICATION_ID",
                     BuildConfigs.javaString(resolvedApplicationId())));
@@ -1248,6 +1278,17 @@ public class AndroidKBean extends KBean {
     // The variant selected by @android.flavor and @android.buildType
     Variants.Variant variant() {
         return Variants.select(flavorMap(), flavorDimensions, flavor, buildTypeName());
+    }
+
+    // A module of the build, as '../lib', declared as a dependency of a flavor or of a build type
+    private JkDependency moduleDependency(String path) {
+        JkRunbase runbase = getRunbase().findRunbase(path);
+        if (runbase == null) {
+            throw new IllegalStateException("'" + path + "' is not a module of the build, nor Maven coordinates: "
+                    + "the dependencies of a flavor or of a build type are Maven coordinates or the paths of modules, "
+                    + "as 'androidx.annotation:annotation:1.9.1' or '../lib'.");
+        }
+        return runbase.load(ProjectKBean.class).project.toDependency();
     }
 
     // The dependencies of the selected flavors and build type

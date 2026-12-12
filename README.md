@@ -198,8 +198,13 @@ Flavor options: `dimension`, `applicationId`, `applicationIdSuffix`, `versionCod
 `versionNameSuffix`, `minSdk`, `buildConfigFields`, `resValues`, `dependencies`. With several dimensions, declare
 them with `@android.flavorDimensions=tier,env` (the first one has the highest priority) and select a flavor of each:
 `-D@android.flavor=paid,staging`. Without selection, the first flavor of each dimension is used. Build types also
-take `dependencies`, as `@android.debug.dependencies=androidx.compose.ui:ui-tooling:1.11.4`. `BuildConfig` gets a
-`FLAVOR` field.
+take `dependencies`, as `@android.debug.dependencies=androidx.compose.ui:ui-tooling:1.11.4`. Dependencies are Maven
+coordinates or paths of modules of the build, as `@android.flavors.play.dependencies=../wear-interface`.
+`BuildConfig` gets a `FLAVOR` field.
+
+Libraries have flavors too: their sources, dependencies, resources, assets and manifests are merged the same way. In
+the AAR, a resource of a flavor replaces the one of `src/main` of the same type and name, whatever its file; the
+elements of a flavor manifest replace those of the same tag and `android:name`.
 
 ### Tests and quality
 
@@ -209,15 +214,16 @@ take `dependencies`, as `@android.debug.dependencies=androidx.compose.ui:ui-tool
   `com/android/tools/test_config.properties` read by Robolectric (resources, merged manifest and assets of the app).
 - **Instrumented tests** (`src/androidTest/java`) run on the device with `jeka project: pack android: connectedTest`:
   the plugin builds the test APK, with `@android.androidTestDependencies` (default `androidx.test:runner` and
-  `androidx.test.ext:junit`) pinned to the versions of the app, runs AndroidJUnitRunner, prints a line per test
-  (`PASSED`, `FAILED` with its stack, `IGNORED`) and a summary, and fails if a test fails. `testClass` selects a
-  class or a method.
+  `androidx.test.ext:junit`) pinned to the versions of the app, and the resources and assets of `src/androidTest`,
+  runs AndroidJUnitRunner, prints a line per test (`PASSED`, `FAILED` with its stack, `IGNORED`) and a summary, and
+  fails if a test fails. `testClass` selects a class or a method; `testAnimationsDisabled=true` turns the animations
+  off, as Espresso needs.
 - **Visual regression**: `android: previewRecord` saves the Compose previews as reference images in
   `src/test/previews`; `android: previewCheck` renders them again and compares them (`SAME`, `DIFFERENT` with the share
   of pixels and a diff image, `NEW`). The status bar is frozen (demo mode) so that captures are reproducible.
 - **Android Lint**: `android: lint` checks the sources, resources and manifests of the variant, prints the text
   report, writes an HTML one in `jeka-output/android/lint`, and fails on errors (`lintFailOnError`,
-  `lintWarningsAsErrors`).
+  `lintWarningsAsErrors`). `lintDisable` lists checks to disable, and `lintConfig` points to a `lint.xml`.
 
 ### Native code, splits, modules and dynamic features
 
@@ -248,6 +254,8 @@ take `dependencies`, as `@android.debug.dependencies=androidx.compose.ui:ui-tool
 
 `BuildConfig` holds `DEBUG`, `BUILD_TYPE`, and `APPLICATION_ID`, `VERSION_CODE`, `VERSION_NAME` for an app
 (`LIBRARY_PACKAGE_NAME` for a library), then the custom fields; those of the build type replace the common ones.
+As with the Android Gradle plugin, `DEBUG` is `Boolean.parseBoolean("true")`, not a constant: javac keeps the code
+depending on it.
 
 ## Libraries
 
@@ -359,6 +367,9 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.compileSdk` | `36` | Version of the SDK platform to compile against, e.g. `36`, `36.1` or `37` (found as `android-37.0`). |
 | `@android.minSdk` | `24` | Minimum API level. |
 | `@android.targetSdk` | API level of `compileSdk` | API level an app targets. |
+| `@android.resourceConfigurations` | all | Languages and densities an app keeps, as `en,fr,pt-rBR` (`resourceConfigurations` in Gradle). |
+| `@android.lintDisable`, `lintConfig` | | Lint checks to disable, and a `lint.xml` configuration. |
+| `@android.testAnimationsDisabled` | `false` | Animations off during the instrumented tests. |
 | `@android.versionCode` | `1` | Version code of an app. |
 | `@android.versionName` | the project version | Version name of an app. |
 | `@android.acceptLicense` | `false` | Accepts the Android SDK license, to download the SDK platform and adb. |
@@ -410,8 +421,8 @@ dex files; it is signed with jarsigner.
 - No Data Binding (Google recommends View Binding or Compose), and no rendering of the previews on the JVM: previews
   are rendered on a device or an emulator.
 - Two build types only, `debug` and `release`.
-- Libraries get the Java and Kotlin sources and the dependencies of their flavors and build type, but the resources,
-  assets and manifest of `src/main` only.
+- Lint reads the project without the Gradle model. Besides View Binding (below), it doesn't see that AppCompat is a
+  dependency, and reports `AppCompatResource` on menus using `app:showAsAction`.
 - Instrumented tests are compiled from Java sources only (`src/androidTest/java`).
 - Dynamic features: their own dependencies (besides those of the base app) are not supported; build and bundle them
   from the parent directory. On-demand delivery works through Google Play only; locally, `installBundle` installs

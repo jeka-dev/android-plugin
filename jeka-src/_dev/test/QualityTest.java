@@ -133,4 +133,10 @@ class QualityTest {
         return file;
     }
 
+    @Test
+    void disabledChecks_addTheRequestedOnes_toTheDefaultOnes_once() throws Exception {
+        assertEquals(java.util.List.of("MissingVersion", "GradleDependency", "AndroidGradlePluginVersion", "CheckResult"),
+                Internals.invokeStatic("Lint", "disabledChecks", java.util.List.of("CheckResult", "GradleDependency")));
+    }
+
 }

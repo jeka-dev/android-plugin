@@ -112,6 +112,14 @@ final class Lint {
      * Runs Lint with the descriptor, writing a text and an HTML report.
      */
     Report run(String descriptor, Path sdkRoot, boolean warningsAsErrors) {
+        return run(descriptor, sdkRoot, warningsAsErrors, List.of(), null);
+    }
+
+    /**
+     * @param disabled Ids of the checks to disable, besides those disabled by default.
+     * @param config   A lint.xml configuration file, or null.
+     */
+    Report run(String descriptor, Path sdkRoot, boolean warningsAsErrors, List<String> disabled, Path config) {
         Path workDir = workDir();
         JkUtilsPath.createDirectories(workDir);
         Path descriptorFile = workDir.resolve("project.xml");
@@ -125,8 +133,13 @@ final class Lint {
         List<String> args = new ArrayList<>(List.of("--project", descriptorFile.toString(),
                 "--sdk-home", sdkRoot.toString(), "--text", textReport.toString(), "--html", htmlReport.toString(),
                 "--exitcode", "--quiet",
-                // Versions are set by the plugin, not in the manifest; no Gradle file
-                "--disable", "MissingVersion,GradleDependency,AndroidGradlePluginVersion"));
+                "--disable", String.join(",", disabledChecks(disabled))));
+        if (config != null) {
+            if (!Files.isRegularFile(config)) {
+                throw new IllegalStateException("Lint configuration " + config + " not found.");
+            }
+            args.addAll(List.of("--config", config.toString()));
+        }
         if (warningsAsErrors) {
             args.add("-Werror");
         }
@@ -144,6 +157,14 @@ final class Lint {
         }
         String summary = summary(readQuietly(textReport));
         return new Report(textReport, result.getExitCode(), summary);
+    }
+
+    // Versions are set by the plugin, not in the manifest; no Gradle file
+    static List<String> disabledChecks(List<String> disabled) {
+        List<String> result = new ArrayList<>(List.of("MissingVersion", "GradleDependency",
+                "AndroidGradlePluginVersion"));
+        disabled.stream().filter(id -> !result.contains(id)).forEach(result::add);
+        return result;
     }
 
     // The last line of the text report, as '2 errors, 5 warnings', or 'No issues found.'

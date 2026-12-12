@@ -34,7 +34,8 @@ public class JkFlavorOptions {
     @JkDoc("Generated resources of the flavor, added to @android.resValues.")
     public String resValues;
 
-    @JkDoc("Dependencies of the flavor, as Maven coordinates separated by spaces, added to the compile ones.")
+    @JkDoc("Dependencies of the flavor, as Maven coordinates or paths of modules ('../lib'), separated by spaces, " +
+            "added to the compile ones.")
     public String dependencies;
 
 }

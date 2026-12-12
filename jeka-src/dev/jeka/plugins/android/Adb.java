@@ -160,8 +160,13 @@ final class Adb {
     /**
      * Runs instrumented tests, waiting for their end, and returns the raw output of 'am instrument -r'.
      */
-    String instrument(String serial, String testApplicationId, String runner, String testClass) {
+    String instrument(String serial, String testApplicationId, String runner, String testClass,
+                      boolean noAnimations) {
         List<String> args = new ArrayList<>(List.of("-s", serial, "shell", "am", "instrument", "-w", "-r"));
+        // Window and transition animations off during the tests, as animationsDisabled in Gradle
+        if (noAnimations) {
+            args.add("--no-window-animation");
+        }
         if (testClass != null) {
             args.addAll(List.of("-e", "class", testClass));
         }

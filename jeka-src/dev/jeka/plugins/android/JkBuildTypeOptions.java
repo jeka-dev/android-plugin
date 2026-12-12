@@ -33,8 +33,8 @@ public class JkBuildTypeOptions {
     @JkDoc("Generated resources of this build type, added to @android.resValues.")
     public String resValues;
 
-    @JkDoc("Dependencies of this build type, as Maven coordinates separated by spaces, added to the compile ones, " +
-            "as androidx.compose.ui:ui-tooling for debug builds.")
+    @JkDoc("Dependencies of this build type, as Maven coordinates or paths of modules ('../lib'), separated by " +
+            "spaces, added to the compile ones, as androidx.compose.ui:ui-tooling for debug builds.")
     public String dependencies;
 
     @JkDoc("Keystore signing the APK and the bundle, relative to the base directory. The debug keystore for the " +
