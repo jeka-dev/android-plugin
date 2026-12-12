@@ -62,6 +62,32 @@ final class AndroidLibraryBuild {
         return mainSourceSetDir().resolve("assets");
     }
 
+    // The source set folders of the variant, the lowest priority first
+    private List<Path> sourceSetDirs() {
+        List<Path> result = settings.sourceSetDirs();
+        return result.isEmpty() ? List.of(mainSourceSetDir()) : result;
+    }
+
+    private List<Path> overlayDirs(String subPath) {
+        return sourceSetDirs().stream().skip(1).map(dir -> dir.resolve(subPath)).toList();
+    }
+
+    // The manifests of the flavors and of the build type, merged into the main one
+    private List<Path> overlayManifests() {
+        return overlayDirs("AndroidManifest.xml").stream().filter(Files::isRegularFile).toList();
+    }
+
+    // The resources of the variant: those of src/main, or those of all its source sets, merged
+    Path variantResDir() {
+        return overlayDirs("res").stream().anyMatch(AndroidLibraryBuild::hasFiles)
+                ? workDir().resolve("merged-res") : resDir();
+    }
+
+    private Path variantAssetsDir() {
+        return overlayDirs("assets").stream().anyMatch(AndroidLibraryBuild::hasFiles)
+                ? workDir().resolve("merged-assets") : assetsDir();
+    }
+
     Path consumerRules() {
         return project.getBaseDir().resolve("consumer-rules.pro");
     }
@@ -107,7 +133,8 @@ final class AndroidLibraryBuild {
         Path fingerprintFile = workDir().resolve("resources-fingerprint.txt");
         String fingerprint = resourcesFingerprint(aars, androidJar);
         if (fingerprint.equals(readQuietly(fingerprintFile)) && Files.isRegularFile(rTxt())
-                && Files.isRegularFile(rClassJar())) {
+                && Files.isRegularFile(rClassJar())
+                && (variantResDir().equals(resDir()) || Files.isDirectory(variantResDir()))) {
             JkLog.info("Android resources are up to date.");
             return;
         }
@@ -117,13 +144,20 @@ final class AndroidLibraryBuild {
 
         AndroidManifests.processLibraryManifest(sourceManifest(), settings.namespace(), settings.minSdk(),
                 processedManifest());
+        if (!overlayManifests().isEmpty()) {
+            SourceSetMerger.mergeManifests(processedManifest(), overlayManifests());
+        }
+        Path resDir = variantResDir();
+        if (!resDir.equals(resDir())) {
+            SourceSetMerger.mergeResources(sourceSetDirs().stream().map(dir -> dir.resolve("res")).toList(), resDir);
+        }
 
         Aapt2 aapt2 = settings.aapt2();
         Path compiledRes = workDir().resolve("compiled-res.zip");
         JkUtilsPath.deleteIfExists(compiledRes);
-        boolean hasRes = hasFiles(resDir());
+        boolean hasRes = hasFiles(resDir);
         if (hasRes) {
-            aapt2.compileDir(resDir(), compiledRes);
+            aapt2.compileDir(resDir, compiledRes);
         }
         // Resources generated from @android.resValues, packed in the AAR with the others
         Path compiledGeneratedRes = workDir().resolve("compiled-generated-res.zip");
@@ -232,7 +266,15 @@ final class AndroidLibraryBuild {
         sb.append("aapt2=").append(settings.aapt2().getVersion()).append('\n');
         sb.append("manifest=").append(Files.isRegularFile(sourceManifest())
                 ? readQuietly(sourceManifest()) : "none").append('\n');
-        sb.append("res=").append(hasFiles(resDir()) ? JkPathTree.of(resDir()).checksum("SHA-256") : "none").append('\n');
+        for (Path dir : sourceSetDirs()) {
+            sb.append("sourceSet=").append(dir).append('\n');
+            sb.append("res=").append(hasFiles(dir.resolve("res"))
+                    ? JkPathTree.of(dir.resolve("res")).checksum("SHA-256") : "none").append('\n');
+            Path manifest = dir.resolve("AndroidManifest.xml");
+            if (!dir.equals(mainSourceSetDir()) && Files.isRegularFile(manifest)) {
+                sb.append("manifest=").append(readQuietly(manifest)).append('\n');
+            }
+        }
         aars.forEach(aar -> sb.append("aar=").append(aar.getDir().getFileName()).append('\n'));
         return sha256(sb.toString());
     }
@@ -254,12 +296,17 @@ final class AndroidLibraryBuild {
             Zips.putFile(zip, "R.txt", rTxt());
             Zips.putBytes(zip, "META-INF/com/android/build/gradle/aar-metadata.properties",
                     AAR_METADATA.getBytes(StandardCharsets.UTF_8), true);
-            Zips.putDir(zip, "res", resDir());
+            Zips.putDir(zip, "res", variantResDir());
             Path generatedValues = generatedResDir().resolve("values/generated.xml");
             if (Files.isRegularFile(generatedValues)) {
                 Zips.putFile(zip, "res/values/jeka-res-values.xml", generatedValues);
             }
-            Zips.putDir(zip, "assets", assetsDir());
+            Path assets = variantAssetsDir();
+            if (!assets.equals(assetsDir())) {
+                SourceSetMerger.mergeAssets(sourceSetDirs().stream().map(dir -> dir.resolve("assets")).toList(),
+                        assets);
+            }
+            Zips.putDir(zip, "assets", assets);
             // Native libraries of the library, built with the NDK
             Map<String, List<Path>> nativeLibs = new NativeBuild(project.getBaseDir(), workDir())
                     .build(settings.nativeOptions());
@@ -360,6 +407,12 @@ final class AndroidLibraryBuild {
         Path androidJar();
 
         Aapt2 aapt2();
+
+        /**
+         * The source set folders of the variant, the lowest priority first: src/main, then the flavors and the build
+         * type.
+         */
+        List<Path> sourceSetDirs();
 
         /**
          * Whether the R class of the module also declares the resources of its dependencies, as with

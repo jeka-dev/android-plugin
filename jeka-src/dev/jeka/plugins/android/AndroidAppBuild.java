@@ -251,6 +251,10 @@ final class AndroidAppBuild {
         if (debuggable()) {
             args.add("--debug-mode");
         }
+        // Only the resources of these languages and densities, as resourceConfigurations in Gradle
+        if (!settings.resourceConfigurations().isEmpty()) {
+            args.addAll(List.of("-c", String.join(",", settings.resourceConfigurations())));
+        }
         // Assets of the source sets, the highest priority first
         List<Path> dirs = new ArrayList<>(sourceSetDirs());
         Collections.reverse(dirs);
@@ -350,6 +354,7 @@ final class AndroidAppBuild {
         sb.append("aapt2=").append(settings.aapt2().getVersion()).append('\n');
         sb.append("manifestMerger=").append(settings.manifestMergerVersion()).append('\n');
         sb.append("debuggable=").append(debuggable()).append('\n');
+        sb.append("resourceConfigurations=").append(settings.resourceConfigurations()).append('\n');
         settings.resValues().forEach(value -> sb.append("resValue=").append(value).append('\n'));
         sb.append("manifest=").append(Files.isRegularFile(sourceManifest())
                 ? AndroidLibraryBuild.readQuietly(sourceManifest()) : "none").append('\n');
@@ -952,6 +957,13 @@ final class AndroidAppBuild {
 
         int targetSdk();
 
+        /**
+         * The resource configurations to keep, as 'en', 'fr' or 'xxhdpi', or empty to keep them all.
+         */
+        default List<String> resourceConfigurations() {
+            return List.of();
+        }
+
         int versionCode();
 
         String versionName();
@@ -980,7 +992,6 @@ final class AndroidAppBuild {
         /**
          * The source set directories of the variant, from the lowest priority (src/main) to the highest.
          */
-        List<Path> sourceSetDirs();
 
         String variantName();
 

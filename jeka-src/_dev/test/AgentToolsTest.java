@@ -43,12 +43,19 @@ class AgentToolsTest {
                     <fragment android:id="@+id/old_fragment" />
                 </merge>
                 """);
+        // The id of the root view, replaced by an <include> with an id
+        write("layout/header.xml", """
+                <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+                    android:id="@+id/headerContainer">
+                    <TextView android:id="@+id/headerTitle" />
+                </LinearLayout>
+                """);
         write("layout/ignored.xml", """
                 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
                     xmlns:tools="http://schemas.android.com/tools" tools:viewBindingIgnore="true" />
                 """);
         Path sourceDir = tempDir.resolve("src");
-        assertEquals(2, Internals.invokeStatic("ViewBindings", "generate", tempDir.resolve("res"),
+        assertEquals(3, Internals.invokeStatic("ViewBindings", "generate", tempDir.resolve("res"),
                 "com.example", sourceDir));
 
         Path dir = sourceDir.resolve("com/example/databinding");
@@ -75,6 +82,10 @@ class AgentToolsTest {
         assertFalse(toolbar.contains("oldFragment"), toolbar);
         assertTrue(toolbar.contains("inflate(android.view.LayoutInflater inflater, android.view.ViewGroup parent)"), toolbar);
         assertFalse(Files.exists(dir.resolve("IgnoredBinding.java")));
+        String header = Files.readString(dir.resolve("HeaderBinding.java"));
+        assertTrue(header.contains("android.widget.LinearLayout headerContainer = (android.widget.LinearLayout) rootView;"),
+                header);
+        assertTrue(header.contains("headerTitle = rootView.findViewById(R.id.headerTitle);"), header);
     }
 
     @Test

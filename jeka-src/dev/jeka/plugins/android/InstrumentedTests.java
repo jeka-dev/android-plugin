@@ -44,6 +44,14 @@ final class InstrumentedTests {
         return project.getBaseDir().resolve("src/androidTest/java");
     }
 
+    private Path testResDir() {
+        return project.getBaseDir().resolve("src/androidTest/res");
+    }
+
+    private Path testAssetsDir() {
+        return project.getBaseDir().resolve("src/androidTest/assets");
+    }
+
     private Path workDir() {
         return project.getOutputDir().resolve("android/android-test");
     }
@@ -110,12 +118,28 @@ final class InstrumentedTests {
                 linkArgs.addAll(List.of("-R", aar.compiledResources(aapt2).toString()));
             }
         }
+        // Resources and assets of the tests (src/androidTest/res and assets), as the Android Gradle plugin does
+        boolean hasTestRes = AndroidLibraryBuild.hasFiles(testResDir());
+        if (hasTestRes) {
+            Path compiledTestRes = workDir.resolve("compiled-test-res.zip");
+            aapt2.compileDir(testResDir(), compiledTestRes);
+            linkArgs.addAll(List.of("-R", compiledTestRes.toString()));
+        }
+        if (Files.isDirectory(testAssetsDir())) {
+            linkArgs.addAll(List.of("-A", testAssetsDir().toString()));
+        }
         aapt2.link(linkArgs);
 
         // R classes of the test AARs, as class files, then the tests
         Path rClassDir = workDir.resolve("r-classes");
         JkPathTree.of(rClassDir).createIfNotExist().deleteContent();
         Map<String, String> values = Files.isRegularFile(rTxt) ? RClassWriter.readValues(rTxt) : Map.of();
+        // The R class of the tests, for their own resources
+        if (hasTestRes) {
+            RClassWriter testWriter = new RClassWriter();
+            testWriter.addSymbols(rTxt);
+            testWriter.writeClasses(rClassDir, testApplicationId());
+        }
         for (AarArchive aar : testOnlyAars) {
             String packageName = aar.packageName();
             if (packageName != null && Files.isRegularFile(aar.rTxt())) {

@@ -41,8 +41,10 @@ final class ViewBindings {
      *
      * @param type          Class of the field: a view class, or the binding class of an included layout.
      * @param includeLayout Name of the included layout, or null.
+     * @param root          Whether it is the root view of the layout: bound to the root view, whatever its id, as an
+     *                      &lt;include&gt; with an id replaces it.
      */
-    record BoundView(String id, String type, String includeLayout) {
+    record BoundView(String id, String type, String includeLayout, boolean root) {
     }
 
     record Layout(String name, String rootType, boolean merge, Map<String, BoundView> views,
@@ -99,7 +101,9 @@ final class ViewBindings {
                 if (existing == null) {
                     views.put(id, view);
                 } else if (!existing.type().equals(view.type())) {
-                    views.put(id, new BoundView(id, "android.view.View", null));
+                    views.put(id, new BoundView(id, "android.view.View", null, false));
+                } else if (existing.root() != view.root()) {
+                    views.put(id, new BoundView(id, existing.type(), existing.includeLayout(), false));
                 }
             });
         }
@@ -144,9 +148,10 @@ final class ViewBindings {
             if (id != null) {
                 if (tag.equals("include")) {
                     String layout = element.getAttribute("layout").replaceFirst("^@layout/", "");
-                    views.putIfAbsent(id, new BoundView(id, bindingClassName(layout), layout));
+                    views.putIfAbsent(id, new BoundView(id, bindingClassName(layout), layout, false));
                 } else if (!tag.equals("merge")) {
-                    views.putIfAbsent(id, new BoundView(id, viewClass(element), null));
+                    views.putIfAbsent(id, new BoundView(id, viewClass(element), null,
+                            element.getParentNode() instanceof org.w3c.dom.Document));
                 }
             }
         }
@@ -267,6 +272,12 @@ final class ViewBindings {
         for (BoundView view : layout.views().values()) {
             String field = fieldName(view.id());
             boolean optional = layout.optionalIds().contains(view.id());
+            if (view.root() && !optional) {
+                // The root view, whose id an <include> may replace
+                sb.append("        ").append(view.type()).append(' ').append(field).append(" = (")
+                        .append(view.type()).append(") rootView;\n");
+                continue;
+            }
             if (view.includeLayout() == null) {
                 sb.append("        ").append(view.type()).append(' ').append(field)
                         .append(" = rootView.findViewById(").append(rField(view.id())).append(");\n");
