@@ -9,9 +9,10 @@ The plugin is designed for terminals, scripts and AI agents: plain output, clear
 outputs written to known paths. The roadmap (build types, Compose, previews…) is in
 [#1](https://github.com/jeka-dev/android-plugin/issues/1).
 
-> **Status: phases 1 and 2, libraries and debug applications.** Not released yet.
+> **Status: phases 1 to 3, libraries and applications, debug and release.** Not released yet.
 > It needs JeKa 0.11.80 or greater (not released yet): with older versions, the AAR dependencies declared without
-> `<type>aar</type>` are not found or found in two versions, and the AAR can't be published.
+> `<type>aar</type>` are not found or found in two versions, the code of Kotlin Multiplatform dependencies is
+> missing, and the AAR can't be published.
 
 ## Features
 
@@ -23,6 +24,9 @@ outputs written to known paths. The roadmap (build types, Compose, previews…) 
 - **Applications**: merges the manifests of the app and of its AAR dependencies, links the resources, converts the
   classes to dex with D8, and creates the APK, aligned and signed with the debug key. Creates the Android App Bundle
   (AAB) with bundletool.
+- **Build types**: debug and release, each with its options: R8 shrinking and obfuscation (with the ProGuard rules
+  of the app, of its AARs and of its jars), resource shrinking, signing key, application id and version name
+  suffixes. `BuildConfig` class and generated resources (`resValue`).
 - **Devices**: lists them, installs, starts, stops and uninstalls the app, prints its logs, takes screenshots.
 - Downloads what it needs on first use, and caches it in the JeKa cache: the SDK platform and the platform tools
   (adb) from Google's SDK repository (checksum verified); aapt2, D8, the manifest merger, apksig and bundletool from
@@ -76,9 +80,40 @@ jeka android: uninstall             # uninstalls the app
 
 With several devices connected, pass the serial of one: `-D@android.device=emulator-5554`.
 
-The APK is signed with the debug key of the Android SDK tools (`~/.android/debug.keystore`) if it exists, so that
-the app can replace one built by Android Studio; otherwise with a debug key generated in the JeKa cache.
-Release builds come with [phase 3](https://github.com/jeka-dev/android-plugin/issues/4).
+The debug build is signed with the debug key of the Android SDK tools (`~/.android/debug.keystore`) if it exists, so
+that the app can replace one built by Android Studio; otherwise with a debug key generated in the JeKa cache.
+
+### Release builds
+
+```properties
+@android.release.minify=true                 # R8: shrinks, optimizes and obfuscates; rules in proguard-rules.pro
+@android.release.shrinkResources=true        # removes the unused resources
+@android.release.keystore=release.jks
+@android.release.keyAlias=release
+@android.release.storePassword=${android.store.password}   # read from the ANDROID_STORE_PASSWORD env variable
+```
+
+```shell
+jeka project: pack android: bundle -D@android.buildType=RELEASE
+```
+
+The APK and the bundle are signed with this key; without keystore, they are left unsigned (and aligned), with a
+warning. R8 writes the mapping file to `jeka-output/android/mapping.txt`.
+
+Each build type has its options, as `@android.debug.applicationIdSuffix=.debug` to install both side by side:
+`jeka android: --doc` lists them.
+
+### BuildConfig and generated resources
+
+```properties
+@android.buildConfig=true
+@android.buildConfigFields=String API_URL="https://api.example.com"; int RETRIES=3
+@android.release.buildConfigFields=String API_URL="https://api.example.com/prod"
+@android.resValues=string build_label=Built by JeKa
+```
+
+`BuildConfig` holds `DEBUG`, `BUILD_TYPE`, and `APPLICATION_ID`, `VERSION_CODE`, `VERSION_NAME` for an app
+(`LIBRARY_PACKAGE_NAME` for a library), then the custom fields; those of the build type replace the common ones.
 
 ## Libraries
 
@@ -145,6 +180,11 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | Property | Default | Description |
 |---|---|---|
 | `@android.type` | `LIBRARY` | `LIBRARY` or `APP`. |
+| `@android.buildType` | `DEBUG` | `DEBUG` or `RELEASE`. |
+| `@android.debug.*`, `@android.release.*` | | Options of each build type: `debuggable`, `minify`, `shrinkResources`, `proguardFiles`, `applicationIdSuffix`, `versionNameSuffix`, `buildConfigFields`, `resValues`, `keystore`, `storePassword`, `keyAlias`, `keyPassword`. |
+| `@android.buildConfig` | `false` | Generates the `BuildConfig` class. |
+| `@android.buildConfigFields` | | Custom `BuildConfig` fields, as `String API_URL="https://x"; int RETRIES=3`. |
+| `@android.resValues` | | Generated resources of an app, as `string label=Hello; bool flag=true`. |
 | `@android.namespace` | | Package of the `R` class, and of the classes named relatively in the manifest. Required. |
 | `@android.applicationId` | the namespace | Application id of an app. |
 | `@android.compileSdk` | `36` | Version of the SDK platform to compile against, e.g. `36` or `36.1`. |
@@ -169,7 +209,8 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 1. Adds Google's Maven repository (`https://dl.google.com/android/maven2/`).
 2. Replaces each `.aar` of the classpaths by the jars it contains, extracted in `~/.jeka/cache/android/aars`.
    Drops `kotlin-stdlib-jdk7` and `-jdk8` older than 1.8 when `kotlin-stdlib` 1.8+ is there, as it contains them
-   (Gradle does it with the constraints of its module metadata).
+   (Gradle does it with the constraints of its module metadata). For Kotlin Multiplatform dependencies, resolves
+   their Android module, or their JVM one.
 3. Adds `android.jar` to the compile classpath, not to the runtime one.
 4. Before compilation, processes the manifest and the resources, and generates the `R` classes. Skipped when the
    inputs are unchanged.
@@ -181,20 +222,24 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 5. Creates the main artifact:
    - Library: the AAR. The `R` classes are left out of `classes.jar`: the consumers generate them.
    - App: D8 dexes each dependency once (cached in `~/.jeka/cache/android/dex`), merges them once (for
-     `minSdk` 21+), and dexes the project classes at each build. The APK holds the linked resources, the dex files,
-     the Java resources of the dependencies and the native libraries of the AARs; apksig aligns and signs it.
+     `minSdk` 21+), and dexes the project classes at each build. With `minify`, R8 processes the classes and the
+     dependencies instead, with default rules (as `proguard-android-optimize.txt`), the rules of the app, those of
+     the AARs (`proguard.txt`), those embedded in the jars (`META-INF/com.android.tools/r8/`, or
+     `META-INF/proguard/`) and those of aapt2 (classes referenced by the manifest and the layouts). With
+     `shrinkResources`, R8 also shrinks the resources, linked in proto format then converted back.
+     The APK holds the resources, the dex files, the Java resources of the dependencies and the native libraries of
+     the AARs, aligned; apksig signs it.
 
 `android: bundle` links the resources again in proto format, and builds the bundle with bundletool from the same
 dex files; it is signed with jarsigner.
 
 ## Limitations
 
-- Debug builds only: no release build, R8 shrinking nor release signing yet
-  ([phase 3](https://github.com/jeka-dev/android-plugin/issues/4)). The bundle is signed with the debug key, which
-  Google Play rejects.
+- Two build types only, `debug` and `release`: custom build types and flavors come with
+  [phase 5](https://github.com/jeka-dev/android-plugin/issues/6).
 - `android.jar` is on the classpath rather than the boot classpath: Java APIs missing from Android are not reported at
   compile time.
-- No flavors, BuildConfig, data binding, Compose, NDK, unit tests with Android stubs, lint: see the
+- No flavors, data binding, Compose, NDK, unit tests with Android stubs, lint: see the
   [roadmap](https://github.com/jeka-dev/android-plugin/issues/1).
 
 ## Samples
@@ -203,5 +248,6 @@ From this repository, build the plugin first with `./jeka base: pack`, then:
 
 - [samples/library](samples/library): a small library using AppCompat.
   `cd samples/library && ../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack`
-- [samples/app](samples/app): an app with an AppCompat activity, resources and assets.
+- [samples/app](samples/app): an app with an AppCompat activity, resources, assets, `BuildConfig` and a minified
+  release build.
   `cd samples/app && ../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack android: run`

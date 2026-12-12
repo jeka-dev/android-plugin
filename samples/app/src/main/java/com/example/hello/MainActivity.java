@@ -21,7 +21,11 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
         TextView asset = findViewById(R.id.asset);
         asset.setText(readAsset("message.txt"));
-        Log.i(TAG, "MainActivity created");
+        TextView build = findViewById(R.id.build);
+        build.setText(getString(R.string.build_label) + " (" + BuildConfig.BUILD_TYPE + ", "
+                + BuildConfig.VERSION_NAME + ")");
+        Log.i(TAG, "MainActivity created, debug=" + BuildConfig.DEBUG + ", settings from "
+                + BuildConfig.GREETING_SOURCE);
     }
 
     private String readAsset(String name) {

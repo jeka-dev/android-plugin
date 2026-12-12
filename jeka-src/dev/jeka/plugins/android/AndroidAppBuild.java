@@ -12,6 +12,8 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -28,9 +30,6 @@ final class AndroidAppBuild {
     static final String MANIFEST_MERGER_DEFAULT_VERSION = "32.5.3";
 
     static final String BUNDLETOOL_DEFAULT_VERSION = "1.18.3";
-
-    // Debug builds only, until build types are supported (https://github.com/jeka-dev/android-plugin/issues/4)
-    private static final boolean DEBUG = true;
 
     private final JkProject project;
 
@@ -83,6 +82,40 @@ final class AndroidAppBuild {
         return workDir().resolve("compiled-res.zip");
     }
 
+    // Resources generated from @android.resValues
+    private Path generatedResDir() {
+        return workDir().resolve("generated-res");
+    }
+
+    private Path compiledGeneratedRes() {
+        return workDir().resolve("compiled-generated-res.zip");
+    }
+
+    // Keep rules for the classes referenced by the manifest and the resources, given by aapt2 to R8
+    private Path aaptRules() {
+        return workDir().resolve("aapt-rules.txt");
+    }
+
+    Path mappingFile() {
+        return workDir().resolve("mapping.txt");
+    }
+
+    private boolean debuggable() {
+        return settings.buildType().debuggable;
+    }
+
+    private boolean minify() {
+        return settings.buildType().minify;
+    }
+
+    private boolean shrinkResources() {
+        if (settings.buildType().shrinkResources && !minify()) {
+            throw new IllegalStateException("@android." + settings.buildTypeName() + ".shrinkResources needs "
+                    + "@android." + settings.buildTypeName() + ".minify=true: unused resources are found by R8.");
+        }
+        return settings.buildType().shrinkResources;
+    }
+
     // ----------------------------------- Resources ---------------------------------------------
 
     /**
@@ -110,11 +143,17 @@ final class AndroidAppBuild {
         if (AndroidLibraryBuild.hasFiles(resDir())) {
             aapt2.compileDir(resDir(), compiledRes());
         }
+        JkUtilsPath.deleteIfExists(compiledGeneratedRes());
+        BuildConfigs.writeResValues(generatedResDir(), settings.resValues());
+        if (AndroidLibraryBuild.hasFiles(generatedResDir())) {
+            aapt2.compileDir(generatedResDir(), compiledGeneratedRes());
+        }
         List<String> args = linkArgs(aapt2, aars, androidJar);
         args.addAll(List.of("--java", generatedSourceDir.toString(),
                 "--custom-package", settings.namespace(),
                 "--emit-ids", stableIds().toString(),
                 "--output-text-symbols", workDir().resolve("R.txt").toString(),
+                "--proguard", aaptRules().toString(),
                 "-o", linkedResources().toString()));
         // AARs without symbol file get an R class of all the resources
         List<String> packagesWithoutSymbols = new ArrayList<>();
@@ -151,7 +190,7 @@ final class AndroidAppBuild {
                 "-I", androidJar.toString(),
                 "--manifest", mergedManifest().toString(),
                 "--auto-add-overlay"));
-        if (DEBUG) {
+        if (debuggable()) {
             args.add("--debug-mode");
         }
         if (Files.isDirectory(assetsDir())) {
@@ -170,6 +209,10 @@ final class AndroidAppBuild {
             if (aar.hasResources()) {
                 args.addAll(List.of("-R", aar.compiledResources(aapt2).toString()));
             }
+        }
+        // The resources of the app override the generated values
+        if (Files.isRegularFile(compiledGeneratedRes())) {
+            args.addAll(List.of("-R", compiledGeneratedRes().toString()));
         }
         if (Files.isRegularFile(compiledRes())) {
             args.addAll(List.of("-R", compiledRes().toString()));
@@ -220,6 +263,8 @@ final class AndroidAppBuild {
         sb.append("android.jar=").append(androidJar).append('\n');
         sb.append("aapt2=").append(settings.aapt2().getVersion()).append('\n');
         sb.append("manifestMerger=").append(settings.manifestMergerVersion()).append('\n');
+        sb.append("debuggable=").append(debuggable()).append('\n');
+        settings.resValues().forEach(value -> sb.append("resValue=").append(value).append('\n'));
         sb.append("manifest=").append(Files.isRegularFile(sourceManifest())
                 ? AndroidLibraryBuild.readQuietly(sourceManifest()) : "none").append('\n');
         sb.append("res=").append(checksum(resDir())).append('\n');
@@ -245,14 +290,50 @@ final class AndroidAppBuild {
 
     private List<Path> dexFiles = List.of();
 
-    private void dex() {
+    /**
+     * Dexes the classes: with R8 if minified, shrinking the specified proto-format resources if not null,
+     * with D8 otherwise.
+     */
+    private void dex(Path[] resourcesToShrink) {
         Path classesJar = workDir().resolve("classes.jar");
         writeClassesJar(project.compilation.layout.resolveClassDir(), classesJar);
         List<Path> jars = runtimeClasspath().stream()
                 .filter(path -> path.getFileName().toString().endsWith(".jar"))
                 .filter(Files::isRegularFile)
                 .toList();
-        dexFiles = settings.dexer().dex(classesJar, jars, DEBUG, workDir());
+        if (minify()) {
+            dexFiles = settings.dexer().shrink(classesJar, jars, proguardRules(jars), mappingFile(),
+                    resourcesToShrink, workDir());
+            JkLog.info("Code shrunk by R8. Mapping file: %s", mappingFile());
+        } else {
+            dexFiles = settings.dexer().dex(classesJar, jars, debuggable(), workDir());
+        }
+    }
+
+    // Default rules, rules of the app, of the AARs and of the jars, and those of aapt2
+    private List<Path> proguardRules(List<Path> jars) {
+        List<Path> result = new ArrayList<>();
+        Path rulesDir = workDir().resolve("proguard");
+        JkPathTree.of(rulesDir).createIfNotExist().deleteContent();
+        result.add(ProguardRules.writeDefault(rulesDir.resolve("default-rules.pro")));
+        for (String file : settings.buildType().proguardFiles == null ? new String[0]
+                : settings.buildType().proguardFiles.trim().split("\\s+")) {
+            Path rules = project.getBaseDir().resolve(file);
+            if (!file.isEmpty() && Files.isRegularFile(rules)) {
+                result.add(rules);
+            }
+        }
+        for (AarArchive aar : aars()) {
+            Path consumerRules = aar.getDir().resolve("proguard.txt");
+            if (Files.isRegularFile(consumerRules)) {
+                result.add(consumerRules);
+            }
+        }
+        result.addAll(ProguardRules.extractFromJars(jars, rulesDir));
+        if (Files.isRegularFile(aaptRules())) {
+            result.add(aaptRules());
+        }
+        return result;
     }
 
     private static void writeClassesJar(Path classDir, Path target) {
@@ -271,55 +352,95 @@ final class AndroidAppBuild {
         }
     }
 
+    // Links the resources in proto format, as needed by bundles and by the resource shrinker of R8
+    private Path linkProtoResources() {
+        Path protoResources = workDir().resolve("resources-proto.ap_");
+        List<String> args = linkArgs(settings.aapt2(), aars(), settings.androidJar());
+        args.addAll(List.of("--proto-format", "--stable-ids", stableIds().toString(),
+                "-o", protoResources.toString()));
+        settings.aapt2().link(args);
+        return protoResources;
+    }
+
     // ----------------------------------- APK ---------------------------------------------------
 
     /**
-     * Creates the signed APK from the linked resources, the compiled classes and the dependencies.
+     * Creates the APK, signed with the key of the build type if it has one, from the linked resources, the
+     * compiled classes and the dependencies.
      */
     void createApk(Path target) {
         if (!Files.isRegularFile(linkedResources())) {
             throw new IllegalStateException("No linked resources found at " + linkedResources()
                     + ": compile the project first.");
         }
+        Signing.SigningConfig signingConfig = settings.signingConfig();
         Path fingerprintFile = workDir().resolve("apk-fingerprint.txt");
-        String fingerprint = apkFingerprint(target);
+        String fingerprint = apkFingerprint(target, signingConfig);
         if (Files.isRegularFile(target) && fingerprint.equals(AndroidLibraryBuild.readQuietly(fingerprintFile))) {
             JkLog.info("APK is up to date: %s", target);
             return;
         }
         JkUtilsPath.deleteIfExists(fingerprintFile);
-        task("dex", this::dex);
-        Path unsigned = workDir().resolve("unsigned.apk");
+        Path resources = linkedResources();
+        if (shrinkResources()) {
+            Path proto = task("link-proto-resources", this::linkProtoResources);
+            Path shrunkProto = workDir().resolve("resources-proto-shrunk.ap_");
+            task("dex", () -> dex(new Path[] {proto, shrunkProto}));
+            resources = workDir().resolve("resources-shrunk.ap_");
+            JkUtilsPath.deleteIfExists(resources);
+            settings.aapt2().convertToBinary(shrunkProto, resources);
+        } else {
+            task("dex", () -> dex(null));
+        }
+        Path apkResources = resources;
+        Path unsigned = signingConfig == null ? target : workDir().resolve("unsigned.apk");
         JkUtilsPath.createDirectories(target.getParent());
         task("package-apk", () -> {
-            try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(unsigned))) {
-                Set<String> names = new HashSet<>();
-                copyEntries(linkedResources(), zip, names, name -> name);
+            try (ApkZipWriter zip = new ApkZipWriter(unsigned)) {
+                copyEntries(apkResources, zip, name -> name);
                 for (int i = 0; i < dexFiles.size(); i++) {
-                    putOnce(zip, names, dexName(i), Files.readAllBytes(dexFiles.get(i)), true);
+                    zip.put(dexName(i), Files.readAllBytes(dexFiles.get(i)), true);
                 }
-                addNativeLibs(zip, names, "lib");
-                addJavaResources(zip, names, "");
+                addNativeLibs(zip, "lib");
+                addJavaResources(zip, "");
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
         });
-        task("sign-apk", () -> settings.signing().signApk(unsigned, target, settings.keystore(), settings.minSdk()));
-        JkUtilsPath.deleteIfExists(unsigned);
+        if (signingConfig == null) {
+            JkLog.warn("The APK is not signed: no keystore set for the %s build type. Set "
+                    + "@android.%s.keystore, storePassword and keyAlias to sign it.", settings.buildTypeName(),
+                    settings.buildTypeName());
+        } else {
+            task("sign-apk", () -> settings.signing().signApk(unsigned, target, signingConfig, settings.minSdk()));
+            JkUtilsPath.deleteIfExists(unsigned);
+        }
         AndroidLibraryBuild.writeQuietly(fingerprintFile, fingerprint);
-        JkLog.info("APK created at %s", target);
+        JkLog.info("APK (%s%s) created at %s", settings.buildTypeName(), signingConfig == null ? ", unsigned" : "",
+                target);
     }
 
-    // Everything the APK is made of: the classes, the linked resources and the dependencies
-    private String apkFingerprint(Path target) {
+    // Everything the APK is made of: the classes, the linked resources, the dependencies and the build type
+    private String apkFingerprint(Path target, Signing.SigningConfig signingConfig) {
+        JkBuildTypeOptions buildType = settings.buildType();
         StringBuilder sb = new StringBuilder();
         sb.append("format=").append(AndroidLibraryBuild.OUTPUT_FORMAT).append('\n');
         sb.append("target=").append(target.toAbsolutePath()).append('\n');
+        sb.append("buildType=").append(settings.buildTypeName()).append('\n');
+        sb.append("debuggable=").append(buildType.debuggable).append('\n');
+        sb.append("minify=").append(buildType.minify).append('\n');
+        sb.append("shrinkResources=").append(buildType.shrinkResources).append('\n');
         sb.append("minSdk=").append(settings.minSdk()).append('\n');
-        sb.append("keystore=").append(settings.keystore()).append('\n');
+        sb.append("signing=").append(signingConfig == null ? "none" : signingConfig + "|"
+                + fileStamp(signingConfig.keystore())).append('\n');
         sb.append("dexer=").append(settings.dexer().version()).append('\n');
         sb.append("classes=").append(checksum(project.compilation.layout.resolveClassDir())).append('\n');
         sb.append("resources=").append(fileStamp(linkedResources())).append('\n');
+        if (buildType.minify && buildType.proguardFiles != null) {
+            for (String file : buildType.proguardFiles.trim().split("\\s+")) {
+                sb.append("rules=").append(fileStamp(project.getBaseDir().resolve(file))).append('\n');
+            }
+        }
         runtimeClasspath().forEach(path -> sb.append("dep=").append(fileStamp(path)).append('\n'));
         return AndroidLibraryBuild.sha256(sb.toString());
     }
@@ -337,26 +458,26 @@ final class AndroidAppBuild {
     }
 
     // Native libraries of the AAR dependencies (jni/<abi>/*.so), stored uncompressed to be loaded from the APK
-    private void addNativeLibs(ZipOutputStream zip, Set<String> names, String prefix) throws IOException {
+    private void addNativeLibs(ApkZipWriter zip, String prefix) throws IOException {
         for (AarArchive aar : aars()) {
             Path jni = aar.getDir().resolve("jni");
             if (!Files.isDirectory(jni)) {
                 continue;
             }
             for (Path file : Zips.sortedFiles(jni)) {
-                putOnce(zip, names, prefix + "/" + Zips.relativePath(jni, file), Files.readAllBytes(file), false);
+                zip.put(prefix + "/" + Zips.relativePath(jni, file), Files.readAllBytes(file), false);
             }
         }
     }
 
     // Non-class files of the project and of the dependency jars, as Kotlin metadata or service files
-    private void addJavaResources(ZipOutputStream zip, Set<String> names, String prefix) throws IOException {
+    private void addJavaResources(ApkZipWriter zip, String prefix) throws IOException {
         Path classDir = project.compilation.layout.resolveClassDir();
         if (Files.isDirectory(classDir)) {
             for (Path file : Zips.sortedFiles(classDir)) {
                 String name = Zips.relativePath(classDir, file);
                 if (isJavaResource(name)) {
-                    putOnce(zip, names, prefix + name, Files.readAllBytes(file), true);
+                    zip.put(prefix + name, Files.readAllBytes(file), true);
                 }
             }
         }
@@ -371,7 +492,7 @@ final class AndroidAppBuild {
                         .toList();
                 for (ZipEntry entry : entries) {
                     try (InputStream in = zipFile.getInputStream(entry)) {
-                        putOnce(zip, names, prefix + entry.getName(), in.readAllBytes(), true);
+                        zip.put(prefix + entry.getName(), in.readAllBytes(), true);
                     }
                 }
             }
@@ -407,18 +528,9 @@ final class AndroidAppBuild {
         return true;
     }
 
-    private static void putOnce(ZipOutputStream zip, Set<String> names, String name, byte[] bytes,
-                                boolean compressed) throws IOException {
-        if (!names.add(name)) {
-            JkLog.verbose("Duplicate entry %s ignored: the first one is kept.", name);
-            return;
-        }
-        Zips.putBytes(zip, name, bytes, compressed);
-    }
-
     // Copies the entries of a zip produced by aapt2, keeping the uncompressed ones (as resources.arsc) uncompressed
-    private static void copyEntries(Path source, ZipOutputStream zip, Set<String> names,
-                                    java.util.function.UnaryOperator<String> renamer) throws IOException {
+    private static void copyEntries(Path source, ApkZipWriter zip, UnaryOperator<String> renamer)
+            throws IOException {
         try (ZipFile zipFile = new ZipFile(source.toFile())) {
             List<? extends ZipEntry> entries = zipFile.stream().filter(entry -> !entry.isDirectory()).toList();
             for (ZipEntry entry : entries) {
@@ -427,16 +539,23 @@ final class AndroidAppBuild {
                     continue;
                 }
                 try (InputStream in = zipFile.getInputStream(entry)) {
-                    putOnce(zip, names, name, in.readAllBytes(), entry.getMethod() != ZipEntry.STORED);
+                    zip.put(name, in.readAllBytes(), entry.getMethod() != ZipEntry.STORED);
                 }
             }
         }
     }
 
     private static void task(String name, Runnable runnable) {
+        task(name, () -> {
+            runnable.run();
+            return null;
+        });
+    }
+
+    private static <T> T task(String name, Supplier<T> supplier) {
         JkLog.startTask(name);
         try {
-            runnable.run();
+            return supplier.get();
         } finally {
             JkLog.endTask();
         }
@@ -445,31 +564,34 @@ final class AndroidAppBuild {
     // ----------------------------------- Bundle ------------------------------------------------
 
     /**
-     * Creates the signed Android App Bundle (AAB). The project must be compiled.
+     * Creates the Android App Bundle (AAB), signed with the key of the build type if it has one.
+     * The project must be compiled.
      */
     void createBundle(Path target) {
         if (!Files.isRegularFile(stableIds())) {
             throw new IllegalStateException("No linked resources found in " + workDir()
                     + ": compile the project first.");
         }
-        Aapt2 aapt2 = settings.aapt2();
-        List<AarArchive> aars = aars();
-        Path protoResources = workDir().resolve("resources-proto.ap_");
-        List<String> args = linkArgs(aapt2, aars, settings.androidJar());
-        args.addAll(List.of("--proto-format", "--stable-ids", stableIds().toString(),
-                "-o", protoResources.toString()));
-        aapt2.link(args);
-        dex();
+        Path protoResources = task("link-proto-resources", this::linkProtoResources);
+        if (shrinkResources()) {
+            Path shrunkProto = workDir().resolve("resources-proto-shrunk.ap_");
+            task("dex", () -> dex(new Path[] {protoResources, shrunkProto}));
+            createBundle(target, shrunkProto);
+        } else {
+            task("dex", () -> dex(null));
+            createBundle(target, protoResources);
+        }
+    }
 
+    private void createBundle(Path target, Path protoResources) {
         Path module = workDir().resolve("base.zip");
-        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(module))) {
-            Set<String> names = new HashSet<>();
-            copyEntries(protoResources, zip, names, AndroidAppBuild::bundleEntryName);
+        try (ApkZipWriter zip = new ApkZipWriter(module)) {
+            copyEntries(protoResources, zip, AndroidAppBuild::bundleEntryName);
             for (int i = 0; i < dexFiles.size(); i++) {
-                putOnce(zip, names, "dex/" + dexName(i), Files.readAllBytes(dexFiles.get(i)), true);
+                zip.put("dex/" + dexName(i), Files.readAllBytes(dexFiles.get(i)), true);
             }
-            addNativeLibs(zip, names, "lib");
-            addJavaResources(zip, names, "root/");
+            addNativeLibs(zip, "lib");
+            addJavaResources(zip, "root/");
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -478,9 +600,15 @@ final class AndroidAppBuild {
         settings.tools().runJava(Tools.BUNDLETOOL + ":" + settings.bundletoolVersion(),
                 "com.android.tools.build.bundletool.BundleToolMain",
                 List.of("build-bundle", "--modules=" + module, "--output=" + target));
-        Signing.signBundle(target, settings.keystore());
+        Signing.SigningConfig signingConfig = settings.signingConfig();
+        if (signingConfig == null) {
+            JkLog.warn("The bundle is not signed: no keystore set for the %s build type.", settings.buildTypeName());
+        } else {
+            Signing.signBundle(target, signingConfig);
+        }
         JkUtilsPath.deleteIfExists(module);
-        JkLog.info("Bundle created at %s", target);
+        JkLog.info("Bundle (%s%s) created at %s", settings.buildTypeName(), signingConfig == null ? ", unsigned" : "",
+                target);
     }
 
     // Layout of a bundle module: manifest/, res/, assets/, resources.pb at the root
@@ -533,7 +661,16 @@ final class AndroidAppBuild {
 
         Signing signing();
 
-        Path keystore();
+        String buildTypeName();
+
+        JkBuildTypeOptions buildType();
+
+        /**
+         * The key signing the APK and the bundle, or null to leave them unsigned.
+         */
+        Signing.SigningConfig signingConfig();
+
+        List<BuildConfigs.Field> resValues();
     }
 
 }

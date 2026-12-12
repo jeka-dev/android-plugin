@@ -31,6 +31,21 @@ final class Signing {
 
     static final String DEBUG_PASSWORD = "android";
 
+    /**
+     * A key to sign with.
+     */
+    record SigningConfig(Path keystore, String storePassword, String keyAlias, String keyPassword) {
+
+        static SigningConfig debug() {
+            return new SigningConfig(debugKeystore(), DEBUG_PASSWORD, DEBUG_ALIAS, DEBUG_PASSWORD);
+        }
+
+        @Override
+        public String toString() {
+            return keystore + " (alias " + keyAlias + ")";
+        }
+    }
+
     private final Tools tools;
 
     private final String apksigVersion;
@@ -86,16 +101,16 @@ final class Signing {
      * Aligns and signs the specified unsigned APK into the target, with signature schemes v2 and v3, plus v1 if
      * the min SDK is below 24.
      */
-    void signApk(Path unsignedApk, Path target, Path keystore, int minSdk) {
-        KeyStore.PrivateKeyEntry key = loadDebugKey(keystore);
+    void signApk(Path unsignedApk, Path target, SigningConfig config, int minSdk) {
+        KeyStore.PrivateKeyEntry key = loadKey(config);
         ClassLoader classLoader = tools.classLoader(Tools.APKSIG + ":" + apksigVersion);
         try {
             Class<?> configBuilderClass = classLoader.loadClass("com.android.apksig.ApkSigner$SignerConfig$Builder");
             Object configBuilder = configBuilderClass.getConstructor(String.class, PrivateKey.class, List.class)
                     .newInstance("CERT", key.getPrivateKey(), certificates(key));
-            Object config = configBuilderClass.getMethod("build").invoke(configBuilder);
+            Object signerConfig = configBuilderClass.getMethod("build").invoke(configBuilder);
             Class<?> signerBuilderClass = classLoader.loadClass("com.android.apksig.ApkSigner$Builder");
-            Object signerBuilder = signerBuilderClass.getConstructor(List.class).newInstance(List.of(config));
+            Object signerBuilder = signerBuilderClass.getConstructor(List.class).newInstance(List.of(signerConfig));
             invoke(signerBuilder, "setInputApk", File.class, unsignedApk.toFile());
             invoke(signerBuilder, "setOutputApk", File.class, target.toFile());
             invoke(signerBuilder, "setMinSdkVersion", int.class, minSdk);
@@ -114,34 +129,42 @@ final class Signing {
 
     /**
      * Signs the specified bundle in place with jarsigner, as bundles are signed with the JAR signature scheme.
+     * The passwords are passed in environment variables, not on the command line.
      */
-    static void signBundle(Path bundle, Path keystore) {
+    static void signBundle(Path bundle, SigningConfig config) {
         Path jarsigner = JkJavaProcess.CURRENT_JAVA_EXEC_DIR.resolve(
                 JkUtilsSystem.IS_WINDOWS ? "jarsigner.exe" : "jarsigner");
         if (!Files.isRegularFile(jarsigner)) {
             throw new IllegalStateException("No jarsigner found in " + jarsigner.getParent()
                     + ": signing a bundle needs a JDK, not a JRE.");
         }
-        Tools.run(JkProcess.of(jarsigner, "-keystore", keystore.toString(),
-                "-storepass", DEBUG_PASSWORD, "-keypass", DEBUG_PASSWORD, "-sigalg", "SHA256withRSA",
-                "-digestalg", "SHA-256", bundle.toString(), DEBUG_ALIAS), "jarsigner");
+        Tools.run(JkProcess.of(jarsigner, "-keystore", config.keystore().toString(),
+                        "-storepass:env", "JEKA_ANDROID_STORE_PASSWORD", "-keypass:env", "JEKA_ANDROID_KEY_PASSWORD",
+                        "-sigalg", "SHA256withRSA", "-digestalg", "SHA-256", bundle.toString(), config.keyAlias())
+                .setEnv("JEKA_ANDROID_STORE_PASSWORD", config.storePassword())
+                .setEnv("JEKA_ANDROID_KEY_PASSWORD", config.keyPassword()), "jarsigner");
     }
 
-    private static KeyStore.PrivateKeyEntry loadDebugKey(Path keystore) {
+    private static KeyStore.PrivateKeyEntry loadKey(SigningConfig config) {
+        Path keystore = config.keystore();
+        if (!Files.isRegularFile(keystore)) {
+            throw new IllegalStateException("Keystore " + keystore + " not found.");
+        }
         try (InputStream in = Files.newInputStream(keystore)) {
             KeyStore store = KeyStore.getInstance(KeyStore.getDefaultType());
-            store.load(in, DEBUG_PASSWORD.toCharArray());
-            KeyStore.Entry entry = store.getEntry(DEBUG_ALIAS,
-                    new KeyStore.PasswordProtection(DEBUG_PASSWORD.toCharArray()));
+            store.load(in, config.storePassword().toCharArray());
+            KeyStore.Entry entry = store.getEntry(config.keyAlias(),
+                    new KeyStore.PasswordProtection(config.keyPassword().toCharArray()));
             if (!(entry instanceof KeyStore.PrivateKeyEntry privateKeyEntry)) {
-                throw new IllegalStateException("No private key '" + DEBUG_ALIAS + "' in " + keystore);
+                throw new IllegalStateException("No private key '" + config.keyAlias() + "' in " + keystore
+                        + ". Check the key alias.");
             }
             return privateKeyEntry;
         } catch (IllegalStateException e) {
             throw e;
         } catch (Exception e) {
-            throw new IllegalStateException("Cannot read the debug keystore " + keystore + " (password '"
-                    + DEBUG_PASSWORD + "', alias '" + DEBUG_ALIAS + "'): " + e.getMessage(), e);
+            throw new IllegalStateException("Cannot read the key '" + config.keyAlias() + "' of " + keystore
+                    + ": " + e.getMessage() + ". Check the passwords.", e);
         }
     }
 
