@@ -62,6 +62,11 @@ final class AndroidAppBuild {
         return workDir().resolve("merged-manifest/AndroidManifest.xml");
     }
 
+    // The main manifest with the package and absolute class names, before merging
+    Path processedMainManifest() {
+        return workDir().resolve("merged-manifest/main-AndroidManifest.xml");
+    }
+
     Path apkPath() {
         return project.artifactLocator.getArtifactPath("", "apk");
     }
@@ -352,6 +357,48 @@ final class AndroidAppBuild {
 
     private List<Path> runtimeClasspath() {
         return project.pack.resolveRuntimeDependenciesAsFiles();
+    }
+
+    // ----------------------------------- Unit tests --------------------------------------------
+
+    /**
+     * Writes the configuration read by Robolectric (com/android/tools/test_config.properties) in the specified
+     * test class directory, as the Android Gradle plugin does with includeAndroidResources: the linked resources,
+     * the merged manifest and the merged assets of the app.
+     */
+    void writeTestConfig(Path testClassDir) {
+        if (!Files.isRegularFile(linkedResources())) {
+            return;
+        }
+        Path mergedAssets = workDir().resolve("merged-assets");
+        if (Files.exists(mergedAssets)) {
+            JkUtilsPath.deleteQuietly(mergedAssets, false);
+        }
+        JkUtilsPath.createDirectories(mergedAssets);
+        List<Path> assetDirs = new ArrayList<>();
+        aars().forEach(aar -> assetDirs.add(aar.getDir().resolve("assets")));
+        sourceSetDirs().forEach(dir -> assetDirs.add(dir.resolve("assets")));
+        for (Path dir : assetDirs) {
+            if (Files.isDirectory(dir)) {
+                JkPathTree.of(dir).copyTo(mergedAssets, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        Path file = testClassDir.resolve("com/android/tools/test_config.properties");
+        JkUtilsPath.createDirectories(file.getParent());
+        String content = "android_resource_apk=" + escape(linkedResources()) + "\n"
+                + "android_merged_manifest=" + escape(mergedManifest()) + "\n"
+                + "android_merged_assets=" + escape(mergedAssets) + "\n"
+                + "android_custom_package=" + settings.namespace() + "\n";
+        try {
+            Files.writeString(file, content);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    // Properties file escaping of a path, as Windows backslashes
+    private static String escape(Path path) {
+        return path.toAbsolutePath().toString().replace("\\", "\\\\").replace(":", "\\:");
     }
 
     // ----------------------------------- Dex ---------------------------------------------------

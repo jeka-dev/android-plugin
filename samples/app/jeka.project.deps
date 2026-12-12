@@ -1,2 +1,8 @@
 [compile]
 androidx.appcompat:appcompat:1.7.0
+
+[test]
+org.junit.jupiter:junit-jupiter:5.13.4
+org.junit.vintage:junit-vintage-engine:5.13.4
+junit:junit:4.13.2
+org.robolectric:robolectric:4.18.1
