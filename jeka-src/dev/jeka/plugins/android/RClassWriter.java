@@ -130,13 +130,13 @@ final class RClassWriter {
 
     /**
      * Writes the class files of all the specified R classes in a jar, keyed by their path. The jar is left as is
-     * when its content is unchanged: compilations see the same file.
+     * when its content is unchanged: compilations see the same file. Read only by the build, it is not compressed.
      */
     static void writeJar(Path jar, Map<String, byte[]> classFiles) {
         java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
         try (java.util.zip.ZipOutputStream zip = Zips.open(bytes, true)) {
             for (Map.Entry<String, byte[]> entry : classFiles.entrySet()) {
-                Zips.putBytes(zip, entry.getKey(), entry.getValue(), true);
+                Zips.putBytes(zip, entry.getKey(), entry.getValue(), false);
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
