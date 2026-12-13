@@ -208,6 +208,35 @@ final class Dexer {
         }
     }
 
+    /**
+     * Whether the dex files of a jar can be packaged as they are, next to the others: from API 21, which loads all
+     * the dex files of the APK.
+     */
+    boolean supportsStandaloneDex() {
+        return minSdk >= NATIVE_MULTIDEX_API;
+    }
+
+    /**
+     * Returns the final dex files of the specified jar, dexed once and cached by its checksum: for classes that
+     * change less often than the project ones, as the R classes of an app, that only the resources change.
+     */
+    List<Path> dexStandalone(Path jar, boolean debug) {
+        Path target = cachedDexDir(jar, debug).resolveSibling("standalone-" + cachedDexDir(jar, debug).getFileName());
+        if (!Files.isDirectory(target)) {
+            JkUtilsPath.createDirectories(target.getParent());
+            try {
+                Path temp = Files.createTempDirectory(target.getParent(), target.getFileName() + "-");
+                List<String> args = new ArrayList<>(commonArgs(debug));
+                args.addAll(List.of("--output", temp.toString(), jar.toString()));
+                run(args);
+                moveAtomically(temp, target);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        return dexFiles(target);
+    }
+
     // The global synthetic classes of an intermediate dex, as RecordTag, created once when merging
     private static final String GLOBALS_FILE = "globals.zip";
 

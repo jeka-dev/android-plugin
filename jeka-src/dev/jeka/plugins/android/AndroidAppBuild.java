@@ -457,17 +457,43 @@ final class AndroidAppBuild {
      */
     private void dex(Path[] resourcesToShrink) {
         Path classesJar = workDir().resolve("classes.jar");
-        writeClassesJar(project.compilation.layout.resolveClassDir(), rClassJar(), classesJar);
+        Path classDir = project.compilation.layout.resolveClassDir();
         List<Path> jars = runtimeClasspath().stream()
                 .filter(path -> path.getFileName().toString().endsWith(".jar"))
                 .filter(Files::isRegularFile)
                 .toList();
+        Dexer dexer = settings.dexer();
         if (minify()) {
-            dexFiles = settings.dexer().shrink(classesJar, jars, proguardRules(jars), mappingFile(),
+            writeClassesJar(classDir, rClassJar(), classesJar);
+            dexFiles = dexer.shrink(classesJar, jars, proguardRules(jars), mappingFile(),
                     resourcesToShrink, workDir(), mainDexRules());
             JkLog.info("Code shrunk by R8. Mapping file: %s", mappingFile());
-        } else {
-            dexFiles = settings.dexer().dex(classesJar, jars, debuggable(), workDir(), mainDexRules());
+            return;
+        }
+        // The R classes, hundreds in a big app, are dexed apart and cached: they change only with the resources
+        if (dexer.supportsStandaloneDex() && Files.isRegularFile(rClassJar())
+                && !sharesClasses(classDir, rClassJar())) {
+            writeClassesJar(classDir, null, classesJar);
+            List<Path> result = new ArrayList<>(dexer.dex(classesJar, jars, debuggable(), workDir(),
+                    mainDexRules()));
+            // From API 21, the order of the dex files doesn't matter: no class is in two of them
+            result.addAll(dexer.dexStandalone(rClassJar(), debuggable()));
+            dexFiles = result;
+            return;
+        }
+        writeClassesJar(classDir, rClassJar(), classesJar);
+        dexFiles = dexer.dex(classesJar, jars, debuggable(), workDir(), mainDexRules());
+    }
+
+    // Whether a class of the project has the name of an R class: the project one wins, in the same dex
+    static boolean sharesClasses(Path classDir, Path rClassJar) {
+        if (!Files.isDirectory(classDir)) {
+            return false;
+        }
+        try (ZipFile rClasses = new ZipFile(rClassJar.toFile())) {
+            return rClasses.stream().anyMatch(entry -> Files.exists(classDir.resolve(entry.getName())));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 
@@ -526,7 +552,7 @@ final class AndroidAppBuild {
                     }
                 }
             }
-            if (Files.isRegularFile(rClassJar)) {
+            if (rClassJar != null && Files.isRegularFile(rClassJar)) {
                 try (ZipFile rClasses = new ZipFile(rClassJar.toFile())) {
                     for (ZipEntry entry : rClasses.stream().filter(e -> !e.isDirectory()).toList()) {
                         if (names.add(entry.getName())) {
