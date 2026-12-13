@@ -423,14 +423,13 @@ dex files; it is signed with jarsigner.
 - No Data Binding (Google recommends View Binding or Compose), and no rendering of the previews on the JVM: previews
   are rendered on a device or an emulator.
 - Two build types only, `debug` and `release`.
-- Lint reads the project without the Gradle model. Besides View Binding (below), it doesn't see that AppCompat is a
-  dependency, and reports `AppCompatResource` on menus using `app:showAsAction`.
+- Lint reads the project without the Gradle model: the modules a module depends on are given to Lint as libraries
+  (AARs), not as projects. When a view id is declared in the module and in such a dependency with different view
+  types, Lint may report the cast to the type of the module as wrong (`WrongViewCast`).
 - Instrumented tests are compiled from Java sources only (`src/androidTest/java`).
 - Dynamic features: their own dependencies (besides those of the base app) are not supported; build and bundle them
   from the parent directory. On-demand delivery works through Google Play only; locally, `installBundle` installs
   the install-time features, which bundletool merges into the base APK.
-- With View Binding, Lint reports the layouts used only through binding classes as unused (`UnusedResources`): it
-  recognizes binding classes from the Gradle model only.
 - `android.jar` is on the classpath rather than the boot classpath: Java APIs missing from Android are not reported at
   compile time.
 
