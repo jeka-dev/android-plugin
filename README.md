@@ -406,7 +406,8 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
    started on first use and stopped at the end of the build, instead of a process per command (105 for AntennaPod).
    `-Djeka.android.aapt2.daemon=false` runs a process per command instead.
    - Library: `aapt2 link --static-lib --merge-only` gives the library `R` class (non-final ids, as consumers
-     renumber them); in `RELEASE` builds and before publishing (`@android.verifyResources`), the resource
+     renumber them). In `DEBUG` builds, its `R.txt` is read from the resource files instead, as the Android Gradle
+     plugin does, with the same symbols (`-Djeka.android.parseResources=false` links them). In `RELEASE` builds and before publishing (`@android.verifyResources`), the resource
      references are checked against the AAR dependencies; the `R` classes of the dependencies come from their
      `R.txt`, generated once for all the modules (cached in `~/.jeka/cache/android/r-classes`).
    - App: the manifest merger merges the manifests of the app and of its AARs; `aapt2 link` links all the resources
