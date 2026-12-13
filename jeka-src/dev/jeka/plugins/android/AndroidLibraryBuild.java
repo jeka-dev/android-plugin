@@ -130,7 +130,7 @@ final class AndroidLibraryBuild {
      * AAR dependencies. Skipped when the inputs are unchanged.
      */
     void generateRClasses(Path generatedSourceDir) {
-        List<AarArchive> aars = AarDependencies.aarsOf(project.compilation.resolveDependenciesAsFiles());
+        List<AarArchive> aars = AarDependencies.aarsOf(resolveCompileDependenciesWithoutRClasses());
         AarArchive.checkCompileSdk(aars, settings.compileSdk());
         Path androidJar = settings.androidJar();
         Path fingerprintFile = workDir().resolve("resources-fingerprint.txt");
@@ -207,18 +207,18 @@ final class AndroidLibraryBuild {
         ownWriter.addSymbols(rTxt());
         Map<String, byte[]> classFiles = new LinkedHashMap<>(ownWriter.classFiles(settings.namespace()));
 
-        // R classes of the AAR dependencies, to compile against
-        Map<String, RClassWriter> writers = new LinkedHashMap<>();
+        // R classes of the AAR dependencies, to compile against: generated once for all the modules (RClassCache)
+        Map<String, List<Path>> rTxtsByPackage = new LinkedHashMap<>();
         for (AarArchive aar : aars) {
             String packageName = aar.packageName();
             if (packageName == null || packageName.equals(settings.namespace()) || !Files.isRegularFile(aar.rTxt())) {
                 continue;
             }
-            writers.computeIfAbsent(packageName, k -> new RClassWriter()).addSymbols(aar.rTxt());
+            rTxtsByPackage.computeIfAbsent(packageName, k -> new ArrayList<>()).add(aar.rTxt());
         }
-        writers.forEach((packageName, writer) -> classFiles.putAll(writer.classFiles(packageName)));
+        rTxtsByPackage.forEach((packageName, rTxts) -> classFiles.putAll(RClassCache.classFiles(packageName, rTxts)));
         RClassWriter.writeJar(rClassJar(), classFiles);
-        JkLog.info("R classes generated for %s and %s AAR dependencies.", settings.namespace(), writers.size());
+        JkLog.info("R classes generated for %s and %s AAR dependencies.", settings.namespace(), rTxtsByPackage.size());
         writeQuietly(fingerprintFile, fingerprint);
     }
 
@@ -241,6 +241,15 @@ final class AndroidLibraryBuild {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * The compile dependencies, without the jar of the R classes that this step generates: missing in a build from
+     * scratch, it would make JeKa resolve all the dependencies again instead of reading its cache.
+     */
+    private List<Path> resolveCompileDependenciesWithoutRClasses() {
+        return project.dependencyResolver.resolveFiles("compile",
+                project.compilation.dependencies.get().minus(rClassJar().toAbsolutePath().normalize()));
     }
 
     private boolean verifyResources() {

@@ -408,7 +408,7 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
    - Library: `aapt2 link --static-lib --merge-only` gives the library `R` class (non-final ids, as consumers
      renumber them); in `RELEASE` builds and before publishing (`@android.verifyResources`), the resource
      references are checked against the AAR dependencies; the `R` classes of the dependencies come from their
-     `R.txt`.
+     `R.txt`, generated once for all the modules (cached in `~/.jeka/cache/android/r-classes`).
    - App: the manifest merger merges the manifests of the app and of its AARs; `aapt2 link` links all the resources
      and gives the app `R` class; the `R` class of each AAR holds the symbols of its `R.txt`, with the ids of the app.
 5. Creates the main artifact:
