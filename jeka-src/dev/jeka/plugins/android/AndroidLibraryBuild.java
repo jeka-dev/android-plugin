@@ -414,8 +414,24 @@ final class AndroidLibraryBuild {
         Path classDir = project.compilation.layout.resolveClassDir();
         Set<String> rPackagePaths = rPackagePaths();
         JkUtilsPath.createDirectories(target.getParent());
-        Path classesJar = workDir().resolve("classes.jar");
+        Path assets = variantAssetsDir();
+        if (!assets.equals(assetsDir())) {
+            SourceSetMerger.mergeAssets(sourceSetDirs().stream().map(dir -> dir.resolve("assets")).toList(), assets);
+        }
+        // Native libraries of the library, built with the NDK
+        Map<String, List<Path>> nativeLibs = new NativeBuild(project.getBaseDir(), workDir())
+                .build(settings.nativeOptions());
         boolean fast = fastCompression();
+
+        // Skipped when the inputs are unchanged: the modules depending on this library see the same file
+        Path fingerprintFile = workDir().resolve("aar-fingerprint.txt");
+        String fingerprint = aarFingerprint(target, fast, classDir, assets, nativeLibs);
+        if (Files.isRegularFile(target) && fingerprint.equals(readQuietly(fingerprintFile))) {
+            JkLog.info("AAR is up to date: %s", target);
+            return;
+        }
+        JkUtilsPath.deleteIfExists(fingerprintFile);
+        Path classesJar = workDir().resolve("classes.jar");
         JkUtilsPath.deleteIfExists(publishableMarker());
         writeClassesJar(classDir, rPackagePaths, classesJar, fast);
         try (ZipOutputStream zip = Zips.open(target, fast)) {
@@ -429,15 +445,7 @@ final class AndroidLibraryBuild {
             if (Files.isRegularFile(generatedValues)) {
                 Zips.putFile(zip, "res/values/jeka-res-values.xml", generatedValues);
             }
-            Path assets = variantAssetsDir();
-            if (!assets.equals(assetsDir())) {
-                SourceSetMerger.mergeAssets(sourceSetDirs().stream().map(dir -> dir.resolve("assets")).toList(),
-                        assets);
-            }
             Zips.putDir(zip, "assets", assets);
-            // Native libraries of the library, built with the NDK
-            Map<String, List<Path>> nativeLibs = new NativeBuild(project.getBaseDir(), workDir())
-                    .build(settings.nativeOptions());
             for (Map.Entry<String, List<Path>> entry : nativeLibs.entrySet()) {
                 for (Path lib : entry.getValue()) {
                     Zips.putFile(zip, "jni/" + entry.getKey() + "/" + lib.getFileName(), lib);
@@ -453,7 +461,46 @@ final class AndroidLibraryBuild {
         if (!fast && verifyResources()) {
             writeQuietly(publishableMarker(), target.toString());
         }
+        writeQuietly(fingerprintFile, fingerprint);
         JkLog.info("AAR created at %s", target);
+    }
+
+    // The files packed in the AAR, by size and modification time, and how they are packed
+    private String aarFingerprint(Path target, boolean fast, Path classDir, Path assets,
+                                  Map<String, List<Path>> nativeLibs) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("format=").append(OUTPUT_FORMAT).append('\n');
+        sb.append("target=").append(target.toAbsolutePath()).append('\n');
+        sb.append("fast=").append(fast).append('\n');
+        sb.append("verifyResources=").append(verifyResources()).append('\n');
+        sb.append("rPackages=").append(rPackagePaths()).append('\n');
+        sb.append("classes=").append(stamps(classDir)).append('\n');
+        sb.append("manifest=").append(stamps(processedManifest())).append('\n');
+        sb.append("R.txt=").append(stamps(rTxt())).append('\n');
+        sb.append("res=").append(stamps(variantResDir())).append('\n');
+        sb.append("generated-res=").append(stamps(generatedResDir())).append('\n');
+        sb.append("assets=").append(stamps(assets)).append('\n');
+        nativeLibs.forEach((abi, libs) -> libs.forEach(lib -> sb.append("native=").append(abi).append('/')
+                .append(stamps(lib)).append('\n')));
+        sb.append("consumerRules=").append(stamps(consumerRules())).append('\n');
+        return sha256(sb.toString());
+    }
+
+    // The relative path, size and modification time of the file, or of each file under the directory
+    static String stamps(Path fileOrDir) {
+        if (!Files.exists(fileOrDir)) {
+            return "none";
+        }
+        StringBuilder sb = new StringBuilder();
+        try (Stream<Path> files = Files.walk(fileOrDir)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                sb.append(fileOrDir.relativize(file)).append('|').append(Files.size(file)).append('|')
+                        .append(Files.getLastModifiedTime(file).toMillis()).append(';');
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return sha256(sb.toString());
     }
 
     // The R classes are generated again by the consumers of the library: they must not be in the AAR. They are in
