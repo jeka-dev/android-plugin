@@ -398,6 +398,9 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
    inputs are unchanged. The `R` classes are written as class files (`jeka-output/android/r-classes`), as the
    Android Gradle plugin does: javac compiles against them, and they are copied with the compiled classes. Each module
    depends on up to hundreds of `R` classes: as sources, they were 1.15 million lines to compile in AntennaPod.
+   aapt2 runs as daemons (`aapt2 daemon`), as in the Android Gradle plugin: one per module built at the same time,
+   started on first use and stopped at the end of the build, instead of a process per command (105 for AntennaPod).
+   `-Djeka.android.aapt2.daemon=false` runs a process per command instead.
    - Library: `aapt2 link --static-lib --merge-only` gives the library `R` class (non-final ids, as consumers
      renumber them); the resource references are checked against the AAR dependencies; the `R` classes of the
      dependencies come from their `R.txt`.
