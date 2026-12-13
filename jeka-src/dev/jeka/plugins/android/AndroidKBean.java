@@ -307,6 +307,7 @@ public class AndroidKBean extends KBean {
         project.dependencyResolver.parameters.addResolveResultCustomizer(KotlinStdlibAlignment::align);
         KotlinPlatforms.preferAndroid(project.dependencyResolver.parameters);
         AarPreference.apply(project.dependencyResolver.parameters);
+        ResolutionCache.allow(project.dependencyResolver.parameters);
 
         // Compiles against android.jar, provided by the device at runtime
         project.compilation.dependencies.modify(deps -> deps.andFiles(androidJar()));
