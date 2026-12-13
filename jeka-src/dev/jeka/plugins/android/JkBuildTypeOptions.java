@@ -1,6 +1,8 @@
 package dev.jeka.plugins.android;
 
+import dev.jeka.core.api.depmanagement.JkDepSuggest;
 import dev.jeka.core.tool.JkDoc;
+import dev.jeka.core.tool.JkSuggest;
 
 /**
  * Options of a build type of an Android app, as <code>@android.release.minify=true</code>.
@@ -19,6 +21,7 @@ public class JkBuildTypeOptions {
 
     @JkDoc("ProGuard rule files of the app, relative to the base directory, separated by spaces. " +
             "Missing files are ignored.")
+    @JkSuggest({"proguard-rules.pro"})
     public String proguardFiles = "proguard-rules.pro";
 
     @JkDoc("Suffix appended to the application id, as '.debug', to install both build types side by side.")
@@ -35,6 +38,7 @@ public class JkBuildTypeOptions {
 
     @JkDoc("Dependencies of this build type, as Maven coordinates or paths of modules ('../lib'), separated by " +
             "spaces, added to the compile ones, as androidx.compose.ui:ui-tooling for debug builds.")
+    @JkDepSuggest
     public String dependencies;
 
     @JkDoc("Keystore signing the APK and the bundle, relative to the base directory. The debug keystore for the " +
