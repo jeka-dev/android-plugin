@@ -20,7 +20,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * The aapt2 tool, downloaded from Google's Maven repository for the current OS, and run as an external process.
+ * The aapt2 tool, downloaded from Google's Maven repository for the current OS, and run in daemons (see
+ * {@link Aapt2Daemons}).
  */
 final class Aapt2 {
 
@@ -129,8 +130,12 @@ final class Aapt2 {
         run(all);
     }
 
+    // In an aapt2 daemon, or in its own process if no daemon can run it
     private void run(List<String> args) {
-        Tools.run(JkProcess.of(executable(), args.toArray(new String[0])), "aapt2 " + args.get(0));
+        String description = "aapt2 " + args.get(0);
+        if (!Aapt2Daemons.run(executable(), args, description)) {
+            Tools.run(JkProcess.of(executable(), args.toArray(new String[0])), description);
+        }
     }
 
 }
