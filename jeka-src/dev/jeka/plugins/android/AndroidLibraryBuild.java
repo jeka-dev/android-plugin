@@ -288,7 +288,9 @@ final class AndroidLibraryBuild {
      * <i>com/android/tools/test_config.properties</i> file read by Robolectric.
      */
     void writeTestConfig(Path testClassDir) {
-        if (!Files.isRegularFile(processedManifest())) {
+        // Without tests, the R classes would make the test runner look for tests in the test classes
+        if (!Files.isRegularFile(processedManifest())
+                || !project.test.compilation.layout.resolveSources().containFiles()) {
             return;
         }
         Path testWorkDir = workDir().resolve("unit-tests");
