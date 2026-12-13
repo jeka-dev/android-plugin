@@ -12,13 +12,22 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
 import javax.xml.parsers.DocumentBuilderFactory;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 
 /**
@@ -43,6 +52,8 @@ public final class JkAndroidSdk {
     private static final String REPOSITORY_INDEX = "repository2-3.xml";
 
     private static final String STABLE_CHANNEL = "channel-0";
+
+    private static final Map<Path, ReentrantLock> PACKAGE_LOCKS = new ConcurrentHashMap<>();
 
     private final Path sdkHome;
 
@@ -185,7 +196,53 @@ public final class JkAndroidSdk {
         downloadPackage(REPOSITORY_URL + REPOSITORY_INDEX, packagePath, markerFile, target);
     }
 
+    // One download per package at a time: the modules of a parallel build run in threads of one JVM, and several
+    // builds may share the cache. The package may be installed while waiting for the lock: checked again under it.
     private void downloadPackage(String indexUrl, String packagePath, String markerFile, Path target) {
+        Path key = target.toAbsolutePath().normalize();
+        ReentrantLock jvmLock = PACKAGE_LOCKS.computeIfAbsent(key, k -> new ReentrantLock());
+        if (!jvmLock.tryLock()) {
+            JkLog.info("Waiting for %s, downloaded by another module.", packagePath);
+            jvmLock.lock();
+        }
+        try {
+            Path lockFile = lockFile(key);
+            JkUtilsPath.createDirectories(lockFile.getParent());
+            try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE)) {
+                FileLock fileLock = channel.tryLock();
+                if (fileLock == null) {
+                    JkLog.info("Waiting for %s, downloaded by another build.", packagePath);
+                    fileLock = channel.lock();
+                }
+                try {
+                    if (isInstalled(key, markerFile)) {
+                        JkLog.verbose("%s already installed in %s", packagePath, target);
+                        return;
+                    }
+                    doDownloadPackage(indexUrl, packagePath, markerFile, key);
+                } finally {
+                    fileLock.release();
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } finally {
+            jvmLock.unlock();
+        }
+    }
+
+    // The lock files are kept out of the SDK, read by the Android tools
+    private static Path lockFile(Path target) {
+        return getCacheDir().resolve(".locks")
+                .resolve(target.getFileName() + "-" + Integer.toHexString(target.toString().hashCode()) + ".lock");
+    }
+
+    private static boolean isInstalled(Path target, String markerFile) {
+        return Files.isRegularFile(target.resolve(markerFile));
+    }
+
+    private void doDownloadPackage(String indexUrl, String packagePath, String markerFile, Path target) {
         String baseUrl = indexUrl.substring(0, indexUrl.lastIndexOf('/') + 1);
         JkLog.startTask("download-android-sdk-package");
         try {
@@ -209,10 +266,20 @@ public final class JkAndroidSdk {
                     setExecutable(content);
                 }
                 JkUtilsPath.createDirectories(target.getParent());
+                if (Files.exists(target)) {
+                    // Left incomplete, as its marker file is missing (checked under the lock)
+                    JkUtilsPath.deleteQuietly(target, false);
+                }
                 try {
                     Files.move(content, target, StandardCopyOption.ATOMIC_MOVE);
-                } catch (java.nio.file.FileAlreadyExistsException e) {
-                    // Installed concurrently by another process
+                } catch (FileSystemException e) {
+                    // Already exists (FileAlreadyExistsException, DirectoryNotEmptyException, or another one
+                    // depending on the OS): installed meanwhile by a build not taking the lock, as an older version
+                    if (!isInstalled(target, markerFile)) {
+                        throw e;
+                    }
+                    JkLog.info("%s installed by another build in %s", packagePath, target);
+                    return;
                 }
                 JkLog.info("%s installed in %s", packagePath, target);
             } finally {
@@ -221,8 +288,8 @@ public final class JkAndroidSdk {
                     JkUtilsPath.deleteQuietly(extractDir, false);
                 }
             }
-        } catch (java.io.IOException e) {
-            throw new java.io.UncheckedIOException(e);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         } finally {
             JkLog.endTask();
         }
