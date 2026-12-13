@@ -186,7 +186,12 @@ final class AndroidLibraryBuild {
             compiledResources.add(compiledGeneratedRes);
         }
         compiledResources.forEach(compiled -> linkArgs.addAll(List.of("-R", compiled.toString())));
-        aapt2.link(linkArgs);
+        if (parsesResources()) {
+            // As the Android Gradle plugin in debug builds: the symbols read from the files, without aapt2 link
+            ResourceSymbols.read(List.of(resDir, generatedResDir())).writeRTxt(rTxt());
+        } else {
+            aapt2.link(linkArgs);
+        }
 
         // Checks that the references to resources of the dependencies resolve. Skipped by default in debug builds:
         // the link of the app fails on an unresolved reference anyway.
@@ -256,6 +261,14 @@ final class AndroidLibraryBuild {
         return publishing || settings.verifyResources();
     }
 
+    /**
+     * Whether the R.txt of the library is read from its resource files rather than linked by aapt2: when the
+     * resources are not verified, as in debug builds. -Djeka.android.parseResources=false links them.
+     */
+    private boolean parsesResources() {
+        return !verifyResources() && !"false".equals(System.getProperty("jeka.android.parseResources"));
+    }
+
     private boolean fastCompression() {
         return !publishing && settings.fastCompression();
     }
@@ -312,6 +325,7 @@ final class AndroidLibraryBuild {
         sb.append("minSdk=").append(settings.minSdk()).append('\n');
         sb.append("transitiveRClass=").append(settings.transitiveRClass()).append('\n');
         sb.append("verifyResources=").append(verifyResources()).append('\n');
+        sb.append("parsesResources=").append(parsesResources()).append('\n');
         settings.resValues().forEach(value -> sb.append("resValue=").append(value).append('\n'));
         sb.append("android.jar=").append(androidJar).append('\n');
         sb.append("aapt2=").append(settings.aapt2().getVersion()).append('\n');
