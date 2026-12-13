@@ -396,6 +396,7 @@ final class AndroidLibraryBuild {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+        AarArchive.deleteOutdatedExtractions(target);
         JkLog.info("AAR created at %s", target);
     }
 

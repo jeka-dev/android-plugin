@@ -15,7 +15,7 @@ and outputs written to known paths. The roadmap is in [#1](https://github.com/je
 > **Status: all the phases of the roadmap.** Not released yet.
 > It needs JeKa 0.11.80 or greater (not released yet): with older versions, the AAR dependencies declared without
 > `<type>aar</type>` are not found or found in two versions, the code of Kotlin Multiplatform dependencies is
-> missing, and the AAR can't be published.
+> missing, the AAR can't be published, and the dependencies of each module are resolved again at each build.
 
 ## Features
 

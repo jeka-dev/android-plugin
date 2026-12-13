@@ -82,6 +82,30 @@ final class AarArchive {
     }
 
     /**
+     * Deletes the extractions of former contents of the specified AAR, as the AAR of a module of the build, just
+     * created: classpaths read from the resolution cache can't point to their outdated classes, as the cache
+     * resolves again when a file is missing.
+     */
+    static void deleteOutdatedExtractions(Path aarFile) {
+        Path cacheDir = cacheDir();
+        if (!Files.isDirectory(cacheDir)) {
+            return;
+        }
+        String name = aarFile.getFileName().toString();
+        String baseName = name.substring(0, name.length() - ".aar".length());
+        String current = baseName + "-" + JkPathFile.of(aarFile).getChecksum("SHA-1").substring(0, 12);
+        java.util.regex.Pattern extraction = java.util.regex.Pattern.compile(
+                java.util.regex.Pattern.quote(baseName) + "-[0-9a-f]{12}");
+        try (Stream<Path> dirs = Files.list(cacheDir)) {
+            dirs.filter(dir -> extraction.matcher(dir.getFileName().toString()).matches())
+                    .filter(dir -> !dir.getFileName().toString().equals(current))
+                    .forEach(dir -> JkUtilsPath.deleteQuietly(dir, false));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
      * Returns the extracted AAR containing the specified file, if it is a jar of an extracted AAR.
      */
     static Optional<AarArchive> ofExtractedFile(Path file) {
