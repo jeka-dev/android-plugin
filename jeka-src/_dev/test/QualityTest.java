@@ -103,20 +103,36 @@ class QualityTest {
         Files.createDirectories(base.resolve("src/main/res"));
         Files.createDirectories(base.resolve("src/free/res"));
         Files.createDirectories(base.resolve("src/test/java"));
+        Path mainSource = Files.writeString(Files.createDirectories(base.resolve("src/main/java/com/example"))
+                .resolve("Main.java"), "package com.example; class Main {}");
+        Path kotlinSource = Files.writeString(Files.createDirectories(base.resolve("src/main/kotlin"))
+                .resolve("Util.kt"), "fun util() = 1");
+        Path testSource = Files.writeString(base.resolve("src/test/java/MainTest.java"), "class MainTest {}");
+        Files.writeString(base.resolve("src/main/java/com/example/notes.txt"), "not a source");
         Files.writeString(base.resolve("src/main/AndroidManifest.xml"), "<manifest/>");
         Path classes = Files.createDirectories(base.resolve("out/classes"));
         Path jar = Files.writeString(tempDir.resolve("lib.jar"), "x");
         String xml = (String) Internals.invokeStatic("Lint", "descriptor", tempDir.resolve("sdk"), base, "app",
                 "com.example", false, "36", null, "17", List.of(base.resolve("src/main"), base.resolve("src/free")),
-                null, classes, List.of(), List.of(jar));
+                null, classes, List.of(), List.of(jar), false);
         assertTrue(xml.contains("<module name=\"app\" package=\"com.example\" android=\"true\" library=\"false\" "
                 + "compile-sdk-version=\"36\" javaLanguage=\"17\">"), xml);
         assertTrue(xml.contains("<manifest file=\"" + base.resolve("src/main/AndroidManifest.xml")), xml);
-        assertTrue(xml.contains("<src file=\"" + base.resolve("src/main/java") + "\"/>"), xml);
+        // Lint ignores a <src> pointing to a directory: one entry per source file
+        assertTrue(xml.contains("<src file=\"" + mainSource + "\"/>"), xml);
+        assertTrue(xml.contains("<src file=\"" + kotlinSource + "\"/>"), xml);
+        assertFalse(xml.contains("notes.txt"), xml);
+        assertFalse(xml.contains("<src file=\"" + base.resolve("src/main/java") + "\""), xml);
         assertTrue(xml.contains("<resource file=\"" + base.resolve("src/free/res") + "\"/>"), xml);
-        assertTrue(xml.contains("<src file=\"" + base.resolve("src/test/java") + "\" test=\"true\"/>"), xml);
+        assertTrue(xml.contains("<src file=\"" + testSource + "\" test=\"true\"/>"), xml);
         assertTrue(xml.contains("<classes dir=\"" + classes + "\"/>"), xml);
         assertTrue(xml.contains("<classpath jar=\"" + jar + "\"/>"), xml);
+        assertFalse(xml.contains("desugar="), xml);
+        String desugared = (String) Internals.invokeStatic("Lint", "descriptor", tempDir.resolve("sdk"), base, "app",
+                "com.example", false, "36", null, "17", List.of(base.resolve("src/main")), null, classes, List.of(),
+                List.of(), true);
+        assertTrue(desugared.contains(" desugar=\"LAMBDAS,METHOD_REFERENCES,TYPE_ANNOTATIONS,INTERFACE_METHODS,"
+                + "TRY_WITH_RESOURCES,JAVA_8_LIBRARY\">"), desugared);
         assertEquals("1 error, 2 warnings", Internals.invokeStatic("Lint", "summary", "a\n\n1 error, 2 warnings\n"));
     }
 
@@ -131,6 +147,15 @@ class QualityTest {
         Path file = tempDir.resolve(name);
         ImageIO.write(image, "png", file.toFile());
         return file;
+    }
+
+    @Test
+    void lintManifest_hasTheNamespaceAsPackage_notTheApplicationId() throws Exception {
+        String merged = "<manifest xmlns:android=\"x\" package=\"com.example.debug\">\n"
+                + "<application android:name=\"com.example.App\"/></manifest>";
+        assertEquals("<manifest xmlns:android=\"x\" package=\"com.example\">\n"
+                        + "<application android:name=\"com.example.App\"/></manifest>",
+                Internals.invokeStatic("Lint", "withPackage", merged, "com.example"));
     }
 
     @Test

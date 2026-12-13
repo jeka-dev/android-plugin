@@ -781,20 +781,26 @@ public class AndroidKBean extends KBean {
             mergedManifest = libraryBuild(project).processedManifest();
         }
         Path androidJar = androidJar();
-        List<Path> classpath = project.compilation.resolveDependenciesAsFiles().stream()
+        Lint lint = new Lint(project, tools(), lintVersion);
+        List<Path> classpath = new ArrayList<>(project.compilation.resolveDependenciesAsFiles().stream()
                 .filter(path -> !path.equals(androidJar))
-                .toList();
+                .toList());
+        classpath.addAll(lint.namedAarJars(classpath));
+        if (type == Type.APP && Files.isRegularFile(mergedManifest)) {
+            mergedManifest = lint.manifestWithNamespace(mergedManifest, requiredNamespace());
+        }
         JkAndroidSdk sdk = sdk();
         JkJavaVersion javaVersion = project.getJvmTargetVersion();
         String descriptor = Lint.descriptor(sdk.getRootDir(), getBaseDir(), project.getBaseDir().getFileName()
                         .toString(), requiredNamespace(), type == Type.LIBRARY, Integer.toString(AarArchive.compileSdkLevel(compileSdk)),
                 type == Type.APP ? appBuild(project).processedMainManifest() : null,
                 javaVersion == null ? null : javaVersion.toString(), sourceSetDirs, mergedManifest,
-                project.compilation.layout.resolveClassDir(), lintSources(project), classpath);
+                project.compilation.layout.resolveClassDir(), lintSources(project), classpath,
+                coreLibraryDesugaring);
         List<String> disabled = JkUtilsString.isBlank(lintDisable) ? List.of()
                 : Arrays.stream(lintDisable.split("[,\\s]+")).filter(id -> !id.isEmpty()).toList();
         Path config = JkUtilsString.isBlank(lintConfig) ? null : getBaseDir().resolve(lintConfig.trim());
-        Lint.Report report = new Lint(project, tools(), lintVersion).run(descriptor, sdk.getRootDir(),
+        Lint.Report report = lint.run(descriptor, sdk.getRootDir(),
                 lintWarningsAsErrors, disabled, config);
         try {
             System.out.println(Files.readString(report.textReport()).trim());
