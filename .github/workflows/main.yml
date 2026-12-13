@@ -1,5 +1,5 @@
-# Builds and tests with JeKa built from its master branch, on each push and pull request: the plugin needs JeKa
-# features not released yet. On a push of a tag, publishes that version on Maven Central.
+# Builds and tests with the JeKa version of jeka.properties, on each push and pull request. On a push of a tag,
+# publishes that version on Maven Central.
 
 name: Java Build and Publish
 
@@ -17,16 +17,12 @@ jobs:
         distribution: temurin
         java-version: 21
 
-    - name: Build JeKa from master
+    # The wrapper installs the JeKa version of jeka.properties: the samples run with it too (-Djeka.version=.)
+    - name: Install JeKa
       run: |
-        git clone --depth 1 https://github.com/jeka-dev/jeka.git "$RUNNER_TEMP/jeka"
-        cd "$RUNNER_TEMP/jeka"
-        echo "JeKa master: $(git rev-parse HEAD)"
-        bash bootstrap.sh project: pack
-        JEKA="$RUNNER_TEMP/jeka/core/jeka-output/distrib/bin/jeka"
-        # The samples in Kotlin use the Kotlin plugin of the same JeKa version
-        (cd plugins/plugins.kotlin && $JEKA project: pack maven: publishLocal)
-        echo "JEKA=$JEKA" >> "$GITHUB_ENV"
+        ./jeka --version
+        version=$(sed -n 's/^jeka.version=//p' jeka.properties)
+        echo "JEKA=$HOME/.jeka/cache/distributions/$version/bin/jeka" >> "$GITHUB_ENV"
 
     - name: Test and pack the plugin
       run: |

@@ -13,7 +13,7 @@ The plugin is designed for terminals, scripts and AI agents too: plain output, c
 and outputs written to known paths. The roadmap is in [#1](https://github.com/jeka-dev/android-plugin/issues/1).
 
 > **Status: all the phases of the roadmap.** Not released yet.
-> It needs JeKa 0.11.80 or greater (not released yet): with older versions, the AAR dependencies declared without
+> It needs JeKa 0.11.80 or greater: with older versions, the AAR dependencies declared without
 > `<type>aar</type>` are not found or found in two versions, the code of Kotlin Multiplatform dependencies is
 > missing, the AAR can't be published, and the dependencies of each module are resolved again at each build.
 
@@ -449,7 +449,7 @@ dex files; it is signed with jarsigner.
 From this repository, build the plugin first with `./jeka base: pack`, then:
 
 - [samples/library](samples/library): a small library using AppCompat.
-  `cd samples/library && ../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack`
+  `cd samples/library && ../../jeka -D@android.acceptLicense=true project: pack`
 - [samples/app](samples/app): an app with an AppCompat activity, resources, assets, View Binding, `BuildConfig`,
   core library desugaring and a minified release build.
 - [samples/flavors](samples/flavors): an app with `free` and `paid` flavors, each with its code, resources and
@@ -460,4 +460,4 @@ From this repository, build the plugin first with `./jeka base: pack`, then:
 - [samples/room](samples/room): an app in Kotlin with a Room database, processed by KSP.
 - [samples/compose](samples/compose): an app in Kotlin with Jetpack Compose and Material 3. It needs the Kotlin
   plugin of the same JeKa version.
-  `cd samples/app && ../../jeka -Djeka.version=<0.11.80 or greater> -D@android.acceptLicense=true project: pack android: run`
+  `cd samples/app && ../../jeka -D@android.acceptLicense=true project: pack android: run`
