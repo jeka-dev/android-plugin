@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
 import java.util.zip.CRC32;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -21,6 +22,22 @@ final class Zips {
     static final long ENTRY_TIME = 315532800000L + 2000L;  // 1980-01-01T00:00:02Z
 
     private Zips() {
+    }
+
+    /**
+     * Opens a zip file for writing. A fast one is compressed with the fastest level: for the archives read only by
+     * the build, and for the outputs of debug builds. The others keep the default level.
+     */
+    static ZipOutputStream open(Path file, boolean fast) throws IOException {
+        return open(Files.newOutputStream(file), fast);
+    }
+
+    static ZipOutputStream open(OutputStream out, boolean fast) {
+        ZipOutputStream zip = new ZipOutputStream(out);
+        if (fast) {
+            zip.setLevel(Deflater.BEST_SPEED);
+        }
+        return zip;
     }
 
     static void putFile(ZipOutputStream zip, String name, Path file) throws IOException {

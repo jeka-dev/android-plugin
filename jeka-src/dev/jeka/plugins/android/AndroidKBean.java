@@ -121,6 +121,11 @@ public class AndroidKBean extends KBean {
     @JkDoc("Custom fields of the BuildConfig class, as 'String API_URL=\"https://example.com\"; int RETRIES=3'.")
     public String buildConfigFields;
 
+    @JkDoc("Checks with aapt2 that the references of a library to the resources of its dependencies resolve. " +
+            "Default: in RELEASE builds and before publishing the AAR to a remote repository, not in DEBUG builds, " +
+            "where the link of the app fails on an unresolved reference anyway.")
+    public Boolean verifyResources;
+
     @JkDoc("Generated resources, as 'string app_label=Hello; bool feature_enabled=true'. In an app, the " +
             "resources of src/main/res override them; a library packs them in its AAR.")
     public String resValues;
@@ -291,6 +296,9 @@ public class AndroidKBean extends KBean {
 
     private boolean mainArtifactSet;
 
+    // The build of a library, whose AAR is prepared before a publication
+    private AndroidLibraryBuild publishedLibraryBuild;
+
     @JkDoc("""
             Configures the project to build an Android library or application:
 
@@ -368,6 +376,7 @@ public class AndroidKBean extends KBean {
             return;
         }
         AndroidLibraryBuild build = libraryBuild(project);
+        publishedLibraryBuild = build;
         project.compilation.addSourceGenerator(AndroidLibraryBuild.R_SOURCES_DIR_NAME, build::generateRClasses);
         useRClasses(project, build.rClassJar());
         // Android test stubs on the classpath of the local unit tests, and the resources for Robolectric
@@ -406,6 +415,12 @@ public class AndroidKBean extends KBean {
         // The publication may have been created before the main artifact became the AAR
         JkArtifactId aarId = projectKBean.project.artifactLocator.getMainArtifactId();
         publication.removeArtifact(JkArtifactId.MAIN_JAR_ARTIFACT_ID).putArtifact(aarId);
+        // The library build is set by the post-init of the project KBean, which may run after this one
+        publication.preActions.append("prepare-aar-publication", () -> {
+            if (publishedLibraryBuild != null) {
+                publishedLibraryBuild.prepareForPublication();
+            }
+        });
     }
 
     // ----------------------------------- Commands ---------------------------------------------
@@ -1069,6 +1084,16 @@ public class AndroidKBean extends KBean {
         @Override
         public String buildTypeName() {
             return AndroidKBean.this.buildTypeName();
+        }
+
+        @Override
+        public boolean verifyResources() {
+            return verifyResources != null ? verifyResources : buildType == BuildType.RELEASE;
+        }
+
+        @Override
+        public boolean fastCompression() {
+            return buildType == BuildType.DEBUG;
         }
 
         @Override

@@ -74,9 +74,9 @@ class ReleaseBuildTest {
     void apkZipWriter_alignsUncompressedEntries() throws Exception {
         Path apk = tempDir.resolve("test.apk");
         Class<?> writerClass = Class.forName(Internals.PACKAGE + "ApkZipWriter");
-        var constructor = writerClass.getDeclaredConstructor(Path.class);
+        var constructor = writerClass.getDeclaredConstructor(Path.class, boolean.class);
         constructor.setAccessible(true);
-        Object writer = constructor.newInstance(apk);
+        Object writer = constructor.newInstance(apk, false);
         Internals.invoke(writer, "put", "AndroidManifest.xml", bytes("manifest", 37), true);
         Internals.invoke(writer, "put", "resources.arsc", bytes("arsc", 101), false);
         Internals.invoke(writer, "put", "lib/arm64-v8a/libx.so", bytes("so", 999), false);
@@ -92,6 +92,52 @@ class ReleaseBuildTest {
         assertEquals(0, dataOffset(apk, "resources.arsc") % 4);
         assertEquals(0, dataOffset(apk, "a.txt") % 4);
         assertEquals(0, dataOffset(apk, "lib/arm64-v8a/libx.so") % 16384);
+    }
+
+    @Test
+    void apkZipWriter_compressesFastOnlyWhenAsked() throws Exception {
+        byte[] content = text(200_000);
+        Path release = writeApk("release.apk", false, content);
+        Path debug = writeApk("debug.apk", true, content);
+
+        // Release: the default level, as before the fast compression of debug builds
+        Path expected = tempDir.resolve("expected.zip");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(expected))) {
+            ZipEntry entry = new ZipEntry("classes.dex");
+            entry.setTime(315532802000L);
+            zip.putNextEntry(entry);
+            zip.write(content);
+            zip.closeEntry();
+        }
+        assertArrayEquals(Files.readAllBytes(expected), Files.readAllBytes(release));
+
+        // Debug: the fastest level, same content
+        assertNotEquals(Files.size(release), Files.size(debug));
+        try (ZipFile zip = new ZipFile(debug.toFile())) {
+            assertArrayEquals(content, zip.getInputStream(zip.getEntry("classes.dex")).readAllBytes());
+        }
+    }
+
+    private Path writeApk(String name, boolean fast, byte[] content) throws Exception {
+        Path apk = tempDir.resolve(name);
+        Class<?> writerClass = Class.forName(Internals.PACKAGE + "ApkZipWriter");
+        var constructor = writerClass.getDeclaredConstructor(Path.class, boolean.class);
+        constructor.setAccessible(true);
+        Object writer = constructor.newInstance(apk, fast);
+        Internals.invoke(writer, "put", "classes.dex", content, true);
+        ((AutoCloseable) writer).close();
+        return apk;
+    }
+
+    // Text with repetitions at various distances, which the compression levels compress differently
+    private static byte[] text(int size) {
+        java.util.Random random = new java.util.Random(42);
+        String[] words = {"android", "resource", "layout", "string", "drawable", "jeka", "build", "value", "id", "R"};
+        StringBuilder sb = new StringBuilder();
+        while (sb.length() < size) {
+            sb.append(words[random.nextInt(words.length)]).append(random.nextInt(1000)).append(' ');
+        }
+        return sb.substring(0, size).getBytes(StandardCharsets.UTF_8);
     }
 
     @Test

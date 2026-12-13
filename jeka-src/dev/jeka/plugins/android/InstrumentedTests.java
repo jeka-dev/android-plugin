@@ -170,7 +170,7 @@ final class InstrumentedTests {
         // Dex and package, with the R classes of the test AARs
         JkPathTree.of(rClassDir).copyTo(classDir, StandardCopyOption.REPLACE_EXISTING);
         Path classesJar = workDir.resolve("classes.jar");
-        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(classesJar))) {
+        try (java.util.zip.ZipOutputStream zip = Zips.open(classesJar, true)) {
             for (Path file : Zips.sortedFiles(classDir)) {
                 Zips.putFile(zip, Zips.relativePath(classDir, file), file);
             }
@@ -180,7 +180,7 @@ final class InstrumentedTests {
         List<Path> jars = testOnlyFiles.stream().filter(file -> file.toString().endsWith(".jar")).toList();
         List<Path> dexFiles = settings.dexer().dex(classesJar, jars, true, workDir);
         Path unsigned = workDir.resolve("unsigned.apk");
-        try (ApkZipWriter zip = new ApkZipWriter(unsigned)) {
+        try (ApkZipWriter zip = new ApkZipWriter(unsigned, true)) {
             try (ZipFile zipFile = new ZipFile(resources.toFile())) {
                 for (ZipEntry entry : zipFile.stream().filter(e -> !e.isDirectory()).toList()) {
                     try (InputStream in = zipFile.getInputStream(entry)) {

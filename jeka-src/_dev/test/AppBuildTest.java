@@ -86,6 +86,27 @@ class AppBuildTest {
     }
 
     @Test
+    void librariesWithUnresolvedReferences_namesTheAarsOfTheErrors() throws Exception {
+        String messages = """
+                /home/u/.jeka/cache/android/aars/com.example.lib-5cbba8af8c1e/res/values/strings.xml:3: error: \
+                resource string/missing (aka com.example.app:string/missing) not found.
+                C:\\Users\\u\\.jeka\\cache\\android\\aars\\other-lib-0123456789ab\\res\\layout\\a.xml:2: error: \
+                resource id/x not found.
+                /home/u/.jeka/cache/android/aars/com.example.lib-5cbba8af8c1e/res/layout/b.xml:9: error: \
+                resource drawable/y not found.
+                error: failed linking references.
+                """;
+        assertEquals("com.example.lib, other-lib", invoke(messages));
+        assertEquals("", invoke("/app/src/main/res/values/strings.xml:3: error: resource string/z not found."));
+        assertEquals("", invoke(null));
+    }
+
+    private static String invoke(String messages) throws Exception {
+        return (String) Internals.invokeStatic("AndroidAppBuild", "librariesWithUnresolvedReferences",
+                new Object[] {messages});
+    }
+
+    @Test
     void parseDevices_readsSerialStateAndModel() throws Exception {
         String output = """
                 * daemon not running; starting now at tcp:5037

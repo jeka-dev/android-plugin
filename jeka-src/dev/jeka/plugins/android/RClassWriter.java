@@ -134,7 +134,7 @@ final class RClassWriter {
      */
     static void writeJar(Path jar, Map<String, byte[]> classFiles) {
         java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(bytes)) {
+        try (java.util.zip.ZipOutputStream zip = Zips.open(bytes, true)) {
             for (Map.Entry<String, byte[]> entry : classFiles.entrySet()) {
                 Zips.putBytes(zip, entry.getKey(), entry.getValue(), true);
             }

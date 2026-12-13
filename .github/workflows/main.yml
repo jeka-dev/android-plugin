@@ -51,6 +51,19 @@ jobs:
         (cd samples/compose && $JEKA $SDK project: pack)
         (cd samples/compose && $JEKA $SDK -D@android.buildType=RELEASE -D@android.release.minify=true project: pack)
 
+    # Debug builds of libraries don't verify their resource references: the link of the app must fail instead
+    - name: An unresolved resource reference of a library fails the app
+      run: |
+        cd samples/modules
+        sed -i 's#</resources>#<string name="broken">@string/does_not_exist</string></resources>#' lib/src/main/res/values/strings.xml
+        if $JEKA -Djeka.version=. -D@android.sdkHome=$ANDROID_HOME project: pack --clean > build.log 2>&1; then
+          cat build.log; echo "The build should have failed"; exit 1
+        fi
+        cat build.log
+        git checkout lib/src/main/res/values/strings.xml
+        grep -q "AAR created at lib/" build.log
+        grep -q "The AAR com.example.modules.lib refers to resources" build.log
+
     - name: Publish
       if: startsWith(github.ref, 'refs/tags/')
       env:

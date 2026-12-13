@@ -217,7 +217,17 @@ final class AndroidAppBuild {
                 packagesWithoutSymbols.add(packageName);
             }
         }
-        aapt2.link(args);
+        try {
+            aapt2.link(args);
+        } catch (IllegalStateException e) {
+            String libraries = librariesWithUnresolvedReferences(e.getMessage());
+            if (libraries.isEmpty()) {
+                throw e;
+            }
+            throw new IllegalStateException(e.getMessage() + "\nThe AAR " + libraries + " refers to resources "
+                    + "that none of its dependencies declares. Debug builds of libraries don't check it: build the "
+                    + "library with -D@android.verifyResources=true to see these errors there.", e);
+        }
 
         // R classes, written as class files. Non-final fields, as the Android Gradle plugin since 8.0: javac doesn't
         // inline them, so R8 sees the resources used by the code and its resource shrinker keeps them.
@@ -505,7 +515,7 @@ final class AndroidAppBuild {
     // The classes of the app and its R classes
     private static void writeClassesJar(Path classDir, Path rClassJar, Path target) {
         JkUtilsPath.createDirectories(target.getParent());
-        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(target))) {
+        try (ZipOutputStream zip = Zips.open(target, true)) {
             Set<String> names = new HashSet<>();
             if (Files.isDirectory(classDir)) {
                 for (Path file : Zips.sortedFiles(classDir)) {
@@ -593,11 +603,33 @@ final class AndroidAppBuild {
                 target);
     }
 
+    // An error in a file of an extracted AAR: <cache>/android/aars/<name>-<sha1 prefix>/res/...
+    private static final java.util.regex.Pattern AAR_ERROR = java.util.regex.Pattern.compile(
+            "[/\\\\]android[/\\\\]aars[/\\\\]([^/\\\\]+)-[0-9a-f]{12}[/\\\\].*error:.*not found");
+
+    /**
+     * The names of the extracted AARs holding the 'not found' errors of the specified aapt2 messages,
+     * comma-separated. Empty if none.
+     */
+    static String librariesWithUnresolvedReferences(String messages) {
+        if (messages == null) {
+            return "";
+        }
+        Set<String> result = new LinkedHashSet<>();
+        for (String line : messages.split("\\R")) {
+            java.util.regex.Matcher matcher = AAR_ERROR.matcher(line);
+            if (matcher.find()) {
+                result.add(matcher.group(1));
+            }
+        }
+        return String.join(", ", result);
+    }
+
     static final List<String> DENSITIES = List.of("ldpi", "mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi");
 
     // Writes an APK with the specified resources, and the native libraries of all ABIs or of one only
     private void writeApk(Path target, Path resources, String abi) {
-        try (ApkZipWriter zip = new ApkZipWriter(target)) {
+        try (ApkZipWriter zip = new ApkZipWriter(target, settings.fastCompression())) {
             copyEntries(resources, zip, name -> name);
             for (int i = 0; i < dexFiles.size(); i++) {
                 zip.put(dexName(i), Files.readAllBytes(dexFiles.get(i)), true);
@@ -882,7 +914,7 @@ final class AndroidAppBuild {
 
     private void createBundle(Path target, Path protoResources) {
         Path module = workDir().resolve("base.zip");
-        try (ApkZipWriter zip = new ApkZipWriter(module)) {
+        try (ApkZipWriter zip = new ApkZipWriter(module, settings.fastCompression())) {
             copyEntries(protoResources, zip, AndroidAppBuild::bundleEntryName);
             for (int i = 0; i < dexFiles.size(); i++) {
                 zip.put("dex/" + dexName(i), Files.readAllBytes(dexFiles.get(i)), true);
