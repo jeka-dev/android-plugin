@@ -1,5 +1,6 @@
 package dev.jeka.plugins.android;
 
+import dev.jeka.core.api.depmanagement.JkDepSuggest;
 import dev.jeka.core.tool.JkDoc;
 
 /**
@@ -36,6 +37,7 @@ public class JkFlavorOptions {
 
     @JkDoc("Dependencies of the flavor, as Maven coordinates or paths of modules ('../lib'), separated by spaces, " +
             "added to the compile ones.")
+    @JkDepSuggest
     public String dependencies;
 
 }

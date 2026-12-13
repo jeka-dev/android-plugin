@@ -1,5 +1,6 @@
 package dev.jeka.plugins.android;
 
+import dev.jeka.core.api.depmanagement.JkDepSuggest;
 import dev.jeka.core.api.depmanagement.JkDependency;
 import dev.jeka.core.api.depmanagement.JkRepo;
 import dev.jeka.core.api.depmanagement.JkVersion;
@@ -17,6 +18,7 @@ import dev.jeka.core.tool.JkInject;
 import dev.jeka.core.tool.JkMultiValue;
 import dev.jeka.core.tool.JkPostInit;
 import dev.jeka.core.tool.JkRunbase;
+import dev.jeka.core.tool.JkSuggest;
 import dev.jeka.core.tool.KBean;
 import dev.jeka.core.tool.builtins.project.ProjectKBean;
 import dev.jeka.core.tool.builtins.tooling.maven.MavenKBean;
@@ -139,6 +141,7 @@ public class AndroidKBean extends KBean {
     public boolean transitiveRClass;
 
     @JkDoc("Version of androidx.databinding:viewbinding, used with viewBinding.")
+    @JkDepSuggest(versionOnly = true, hint = "androidx.databinding:viewbinding:")
     public String viewBindingVersion = ViewBindings.DEFAULT_VERSION;
 
     @JkDoc("Core library desugaring: lets an app use Java APIs missing from older Android versions, as " +
@@ -146,9 +149,11 @@ public class AndroidKBean extends KBean {
     public boolean coreLibraryDesugaring;
 
     @JkDoc("Version of com.android.tools:desugar_jdk_libs, used with coreLibraryDesugaring.")
+    @JkDepSuggest(versionOnly = true, hint = "com.android.tools:desugar_jdk_libs:")
     public String desugarJdkLibsVersion = Desugaring.DEFAULT_VERSION;
 
     @JkDoc("ABIs of the native code (src/main/cpp with CMake, src/main/jni with ndk-build), comma-separated.")
+    @JkDepSuggest(versionOnly = true, hint = "arm64-v8a,armeabi-v7a,x86_64,x86")
     public String abis = String.join(",", NativeBuild.ALL_ABIS);
 
     @JkDoc("Also creates an APK per ABI of the native libraries, as <module>-arm64-v8a.apk, next to the universal " +
@@ -170,26 +175,32 @@ public class AndroidKBean extends KBean {
 
     @JkDoc("KSP processors, as Maven coordinates separated by spaces, as 'androidx.room:room-compiler:2.7.2'. " +
             "They run on the Kotlin and Java sources before compilation.")
+    @JkDepSuggest
     public String kspProcessors;
 
     @JkDoc("Options of the KSP processors, separated by spaces, as 'room.generateKotlin=true'.")
     public String kspOptions;
 
     @JkDoc("Version of KSP (com.google.devtools.ksp:symbol-processing-aa-embeddable).")
+    @JkDepSuggest(versionOnly = true, hint = "com.google.devtools.ksp:symbol-processing-aa-embeddable:")
     public String kspVersion = Ksp.DEFAULT_VERSION;
 
     @JkDoc("Version of the Android SDK platform to compile against, e.g. '36' or '36.1'.")
+    @JkSuggest({"36", "36.1", "35", "34"})
     public String compileSdk = "36";
 
     @JkDoc("Minimum Android API level, written in the manifest.")
+    @JkSuggest({"21", "23", "24", "26", "29"})
     public int minSdk = 24;
 
     @JkDoc("API level an app targets, written in the manifest. Default: the API level of compileSdk.")
+    @JkSuggest({"36", "35", "34"})
     public Integer targetSdk;
 
     @JkDoc("Resource configurations an app keeps, comma-separated, as 'en,fr,pt-rBR': the resources of the other " +
             "languages, including those of the dependencies, are left out of the APK, as resourceConfigurations " +
             "(or localeFilters) in Gradle. Default: all.")
+    @JkDepSuggest(versionOnly = true, hint = "en,fr,de,es,it,pt,pt-rBR,ja,ko,zh-rCN,zh-rTW,ru,ar")
     public String resourceConfigurations;
 
     @JkDoc("Version code of an app: a positive integer, greater for each new version published.")
@@ -220,13 +231,17 @@ public class AndroidKBean extends KBean {
     public String text;
 
     @JkDoc("For 'android: input': key to press, as 'BACK', 'HOME', 'ENTER' or a key code.")
+    @JkSuggest({"BACK", "HOME", "ENTER", "MENU", "APP_SWITCH", "TAB", "DEL", "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT",
+            "DPAD_RIGHT", "DPAD_CENTER", "VOLUME_UP", "VOLUME_DOWN", "POWER"})
     public String key;
 
     @JkDoc("API level of the system image run by 'android: emulator'.")
+    @JkSuggest({"36", "35", "34", "33"})
     public int emulatorApi = 36;
 
     @JkDoc("Kind of system image run by 'android: emulator': 'default' (AOSP), 'google_apis' or " +
             "'google_apis_playstore'.")
+    @JkSuggest({"default", "google_apis", "google_apis_playstore"})
     public String emulatorImage = "default";
 
     @JkDoc("Seconds to wait for the emulator to boot.")
@@ -234,6 +249,7 @@ public class AndroidKBean extends KBean {
 
     @JkDoc("Dependencies of the instrumented tests (src/androidTest/java), as Maven coordinates separated by " +
             "spaces.")
+    @JkDepSuggest
     public String androidTestDependencies = InstrumentedTests.DEFAULT_DEPENDENCIES;
 
     @JkDoc("For 'android: connectedTest': runs only this test class, or 'class#method'.")
@@ -250,12 +266,16 @@ public class AndroidKBean extends KBean {
     public boolean lintWarningsAsErrors;
 
     @JkDoc("For 'android: lint': ids of the checks to disable, comma-separated, as 'CheckResult,InflateParams'.")
+    @JkDepSuggest(versionOnly = true, hint = "CheckResult,InflateParams,MissingTranslation,UnusedResources," +
+            "ObsoleteSdkInt,GradleDependency,IconMissingDensityFolder,ContentDescription")
     public String lintDisable;
 
     @JkDoc("For 'android: lint': a lint.xml configuration file, relative to the base dir, as 'lint.xml'.")
+    @JkSuggest({"lint.xml"})
     public String lintConfig;
 
     @JkDoc("Version of Android Lint, from Google's Maven repository (com.android.tools.lint:lint).")
+    @JkDepSuggest(versionOnly = true, hint = "com.android.tools.lint:lint:")
     public String lintVersion = AndroidAppBuild.MANIFEST_MERGER_DEFAULT_VERSION;
 
     @JkDoc("For 'android: preview': renders only the previews whose function name contains this text.")
@@ -274,19 +294,24 @@ public class AndroidKBean extends KBean {
     public int logcatLines = 200;
 
     @JkDoc("Version of aapt2, from Google's Maven repository (com.android.tools.build:aapt2).")
+    @JkDepSuggest(versionOnly = true, hint = "com.android.tools.build:aapt2:")
     public String aapt2Version = Aapt2.DEFAULT_VERSION;
 
     @JkDoc("Version of D8, from Google's Maven repository (com.android.tools:r8).")
+    @JkDepSuggest(versionOnly = true, hint = "com.android.tools:r8:")
     public String r8Version = Dexer.DEFAULT_VERSION;
 
     @JkDoc("Version of the manifest merger, from Google's Maven repository " +
             "(com.android.tools.build:manifest-merger).")
+    @JkDepSuggest(versionOnly = true, hint = "com.android.tools.build:manifest-merger:")
     public String manifestMergerVersion = AndroidAppBuild.MANIFEST_MERGER_DEFAULT_VERSION;
 
     @JkDoc("Version of apksig, signing the APKs, from Google's Maven repository (com.android.tools.build:apksig).")
+    @JkDepSuggest(versionOnly = true, hint = "com.android.tools.build:apksig:")
     public String apksigVersion = Signing.APKSIG_DEFAULT_VERSION;
 
     @JkDoc("Version of bundletool, from Google's Maven repository (com.android.tools.build:bundletool).")
+    @JkDepSuggest(versionOnly = true, hint = "com.android.tools.build:bundletool:")
     public String bundletoolVersion = AndroidAppBuild.BUNDLETOOL_DEFAULT_VERSION;
 
     @JkInject
