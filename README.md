@@ -283,6 +283,9 @@ jeka project: pack          # creates jeka-output/<moduleId>.aar
 jeka maven: publishLocal    # publishes the AAR to the local JeKa repository
 ```
 
+Before publishing to a remote repository (`maven: publish`), the plugin checks the resource references of the library
+against its dependencies and compresses the AAR with the default level, as for a `RELEASE` build.
+
 ## In the IDE
 
 Generate the sources (`BuildConfig`, View Binding, KSP) and the `R` classes once, then the IDE metadata:
@@ -351,6 +354,7 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.buildConfig` | `false` | Generates the `BuildConfig` class. |
 | `@android.buildConfigFields` | | Custom `BuildConfig` fields, as `String API_URL="https://x"; int RETRIES=3`. |
 | `@android.resValues` | | Generated resources, as `string label=Hello; bool flag=true`. A library packs them in its AAR. |
+| `@android.verifyResources` | in `RELEASE` builds and before publishing | A library checks with aapt2 that its references to the resources of its dependencies resolve. `DEBUG` builds skip it: the link of the app fails on an unresolved reference anyway, naming the library. |
 | `@android.transitiveRClass` | `false` | The `R` class of a library also declares the resources of its dependencies, as `android.nonTransitiveRClass=false` in Gradle. |
 | `@android.viewBinding` | `false` | Generates the View Binding classes. |
 | `@android.coreLibraryDesugaring` | `false` | Desugars the Java library APIs (java.time...) for older Android versions. |
@@ -402,8 +406,9 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
    started on first use and stopped at the end of the build, instead of a process per command (105 for AntennaPod).
    `-Djeka.android.aapt2.daemon=false` runs a process per command instead.
    - Library: `aapt2 link --static-lib --merge-only` gives the library `R` class (non-final ids, as consumers
-     renumber them); the resource references are checked against the AAR dependencies; the `R` classes of the
-     dependencies come from their `R.txt`.
+     renumber them); in `RELEASE` builds and before publishing (`@android.verifyResources`), the resource
+     references are checked against the AAR dependencies; the `R` classes of the dependencies come from their
+     `R.txt`.
    - App: the manifest merger merges the manifests of the app and of its AARs; `aapt2 link` links all the resources
      and gives the app `R` class; the `R` class of each AAR holds the symbols of its `R.txt`, with the ids of the app.
 5. Creates the main artifact:
@@ -416,6 +421,9 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
      `shrinkResources`, R8 also shrinks the resources, linked in proto format then converted back.
      The APK holds the resources, the dex files, the Java resources of the dependencies and the native libraries of
      the AARs, aligned; apksig signs it.
+
+   `DEBUG` builds compress their AAR, APK and bundle with the fastest level, and the archives read only by the build
+   (`R` classes, classes to dex) are always compressed so: `RELEASE` builds and published AARs keep the default level.
 
 `android: bundle` links the resources again in proto format, and builds the bundle with bundletool from the same
 dex files; it is signed with jarsigner.

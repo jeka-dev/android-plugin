@@ -39,6 +39,9 @@ final class AndroidLibraryBuild {
 
     private final AndroidSettings settings;
 
+    // Set before a publication: the AAR is then checked and compressed as for a release build
+    private boolean publishing;
+
     AndroidLibraryBuild(JkProject project, AndroidSettings settings) {
         this.project = project;
         this.settings = settings;
@@ -185,8 +188,9 @@ final class AndroidLibraryBuild {
         compiledResources.forEach(compiled -> linkArgs.addAll(List.of("-R", compiled.toString())));
         aapt2.link(linkArgs);
 
-        // Checks that the references to resources of the dependencies resolve
-        if (hasRes) {
+        // Checks that the references to resources of the dependencies resolve. Skipped by default in debug builds:
+        // the link of the app fails on an unresolved reference anyway.
+        if (hasRes && verifyResources()) {
             verifyResources(aapt2, androidJar, aars, compiledResources);
         }
 
@@ -239,6 +243,43 @@ final class AndroidLibraryBuild {
         }
     }
 
+    private boolean verifyResources() {
+        return publishing || settings.verifyResources();
+    }
+
+    private boolean fastCompression() {
+        return !publishing && settings.fastCompression();
+    }
+
+    // Written next to the AAR when it was built for publication: resources verified, default compression
+    private Path publishableMarker() {
+        return workDir().resolve("aar-publishable.txt");
+    }
+
+    /**
+     * Makes the AAR published as for a release build: verifies the resources and creates it again with the default
+     * compression, unless it was built so. An AAR not created yet will be built so.
+     */
+    void prepareForPublication() {
+        publishing = true;
+        Path aar = aarPath();
+        if (!Files.isRegularFile(aar) || aar.toString().equals(readQuietly(publishableMarker()))) {
+            return;
+        }
+        JkLog.info("Verifies the resources and compresses the AAR for the publication.");
+        Path compiledRes = workDir().resolve("compiled-res.zip");
+        if (Files.isRegularFile(compiledRes)) {
+            List<Path> compiledResources = new ArrayList<>(List.of(compiledRes));
+            Path compiledGeneratedRes = workDir().resolve("compiled-generated-res.zip");
+            if (Files.isRegularFile(compiledGeneratedRes)) {
+                compiledResources.add(compiledGeneratedRes);
+            }
+            List<AarArchive> aars = AarDependencies.aarsOf(project.compilation.resolveDependenciesAsFiles());
+            verifyResources(settings.aapt2(), settings.androidJar(), aars, compiledResources);
+        }
+        createAar(aar);
+    }
+
     private void verifyResources(Aapt2 aapt2, Path androidJar, List<AarArchive> aars, List<Path> compiledResources) {
         List<String> args = new ArrayList<>(List.of("--static-lib",
                 "-I", androidJar.toString(),
@@ -261,6 +302,7 @@ final class AndroidLibraryBuild {
         sb.append("namespace=").append(settings.namespace()).append('\n');
         sb.append("minSdk=").append(settings.minSdk()).append('\n');
         sb.append("transitiveRClass=").append(settings.transitiveRClass()).append('\n');
+        sb.append("verifyResources=").append(verifyResources()).append('\n');
         settings.resValues().forEach(value -> sb.append("resValue=").append(value).append('\n'));
         sb.append("android.jar=").append(androidJar).append('\n');
         sb.append("aapt2=").append(settings.aapt2().getVersion()).append('\n');
@@ -364,8 +406,10 @@ final class AndroidLibraryBuild {
         Set<String> rPackagePaths = rPackagePaths();
         JkUtilsPath.createDirectories(target.getParent());
         Path classesJar = workDir().resolve("classes.jar");
-        writeClassesJar(classDir, rPackagePaths, classesJar);
-        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(target))) {
+        boolean fast = fastCompression();
+        JkUtilsPath.deleteIfExists(publishableMarker());
+        writeClassesJar(classDir, rPackagePaths, classesJar, fast);
+        try (ZipOutputStream zip = Zips.open(target, fast)) {
             Zips.putFile(zip, "AndroidManifest.xml", processedManifest());
             Zips.putFile(zip, "classes.jar", classesJar);
             Zips.putFile(zip, "R.txt", rTxt());
@@ -397,6 +441,9 @@ final class AndroidLibraryBuild {
             throw new UncheckedIOException(e);
         }
         AarArchive.deleteOutdatedExtractions(target);
+        if (!fast && verifyResources()) {
+            writeQuietly(publishableMarker(), target.toString());
+        }
         JkLog.info("AAR created at %s", target);
     }
 
@@ -413,9 +460,9 @@ final class AndroidLibraryBuild {
         return rPackagePaths.contains(packagePath) && (fileName.equals("R.class") || fileName.startsWith("R$"));
     }
 
-    private static void writeClassesJar(Path classDir, Set<String> rPackagePaths, Path target) {
+    private static void writeClassesJar(Path classDir, Set<String> rPackagePaths, Path target, boolean fast) {
         JkUtilsPath.createDirectories(target.getParent());
-        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(target))) {
+        try (ZipOutputStream zip = Zips.open(target, fast)) {
             if (Files.isDirectory(classDir)) {
                 for (Path file : Zips.sortedFiles(classDir)) {
                     String relativePath = Zips.relativePath(classDir, file);
@@ -503,6 +550,20 @@ final class AndroidLibraryBuild {
          */
         default List<BuildConfigs.Field> resValues() {
             return List.of();
+        }
+
+        /**
+         * Whether a library checks with aapt2 that its references to the resources of its dependencies resolve.
+         */
+        default boolean verifyResources() {
+            return true;
+        }
+
+        /**
+         * Whether the outputs (AAR, APK, bundle) are compressed with the fastest level, as for debug builds.
+         */
+        default boolean fastCompression() {
+            return false;
         }
     }
 

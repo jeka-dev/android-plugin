@@ -145,7 +145,7 @@ final class FeatureBuild {
         }
         Path classDir = project.compilation.layout.resolveClassDir();
         Path classesJar = workDir().resolve("classes.jar");
-        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(classesJar))) {
+        try (ZipOutputStream zip = Zips.open(classesJar, true)) {
             if (Files.isDirectory(classDir)) {
                 for (Path file : Zips.sortedFiles(classDir)) {
                     String entry = Zips.relativePath(classDir, file);
@@ -159,7 +159,7 @@ final class FeatureBuild {
         }
         List<Path> dexFiles = dexer.dex(classesJar, List.of(), debug, workDir());
         JkUtilsPath.createDirectories(target.getParent());
-        try (ApkZipWriter zip = new ApkZipWriter(target)) {
+        try (ApkZipWriter zip = new ApkZipWriter(target, settings.fastCompression())) {
             try (ZipFile zipFile = new ZipFile(linkedResources().toFile())) {
                 for (ZipEntry entry : zipFile.stream().filter(e -> !e.isDirectory()).toList()) {
                     try (InputStream in = zipFile.getInputStream(entry)) {

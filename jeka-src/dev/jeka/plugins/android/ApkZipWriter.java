@@ -36,9 +36,12 @@ final class ApkZipWriter implements Closeable {
 
     private final Set<String> names = new HashSet<>();
 
-    ApkZipWriter(Path file) throws IOException {
+    /**
+     * @param fast whether the entries are compressed with the fastest level, for debug builds
+     */
+    ApkZipWriter(Path file, boolean fast) throws IOException {
         this.counter = new CountingOutputStream(Files.newOutputStream(file));
-        this.zip = new ZipOutputStream(counter);
+        this.zip = Zips.open(counter, fast);
     }
 
     /**
