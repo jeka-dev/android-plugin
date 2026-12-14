@@ -13,9 +13,11 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -339,7 +341,12 @@ final class AndroidAppBuild {
                 "--property", "MIN_SDK_VERSION=" + settings.minSdk(),
                 "--property", "TARGET_SDK_VERSION=" + settings.targetSdk(),
                 "--property", "VERSION_CODE=" + settings.versionCode(),
-                "--property", "VERSION_NAME=" + settings.versionName(),
+                "--property", "VERSION_NAME=" + settings.versionName()));
+        if (extractNativeLibsFalse(settings.minSdk(), Stream.concat(Stream.of(sourceManifest()),
+                overlayManifests.stream()).toList())) {
+            args.addAll(List.of("--property", "EXTRACT_NATIVE_LIBS=false"));
+        }
+        args.addAll(List.of(
                 "--remove-tools-declarations",
                 "--log", "WARNING",
                 "--out", mergedManifest().toString()));
@@ -349,6 +356,14 @@ final class AndroidAppBuild {
         if (!Files.isRegularFile(mergedManifest())) {
             throw new IllegalStateException("Manifest merging failed:\n" + output);
         }
+    }
+
+    // As the Android Gradle plugin: from API 23, the native libraries, stored uncompressed and aligned, are loaded
+    // from the APK instead of extracted at install. Unless a manifest sets it.
+    static boolean extractNativeLibsFalse(int minSdk, List<Path> manifests) {
+        return minSdk >= 23 && manifests.stream()
+                .filter(Files::isRegularFile)
+                .noneMatch(manifest -> AndroidLibraryBuild.readQuietly(manifest).contains("extractNativeLibs"));
     }
 
     private String resourcesFingerprint(List<AarArchive> aars, Path androidJar) {
@@ -763,6 +778,7 @@ final class AndroidAppBuild {
         sb.append("shrinkResources=").append(buildType.shrinkResources).append('\n');
         sb.append("minSdk=").append(settings.minSdk()).append('\n');
         sb.append("splits=").append(settings.abiSplits()).append(',').append(settings.densitySplits()).append('\n');
+        sb.append("packagingExcludes=").append(settings.packagingExcludes()).append('\n');
         sb.append("signing=").append(signingConfig == null ? "none" : signingConfig + "|"
                 + fileStamp(signingConfig.keystore())).append('\n');
         sb.append("dexer=").append(settings.dexer().version()).append('\n');
@@ -826,11 +842,12 @@ final class AndroidAppBuild {
 
     // Non-class files of the project and of the dependency jars, as Kotlin metadata or service files
     private void addJavaResources(ApkZipWriter zip, String prefix) throws IOException {
+        Predicate<String> filter = javaResourceFilter(settings.packagingExcludes());
         Path classDir = project.compilation.layout.resolveClassDir();
         if (Files.isDirectory(classDir)) {
             for (Path file : Zips.sortedFiles(classDir)) {
                 String name = Zips.relativePath(classDir, file);
-                if (isJavaResource(name)) {
+                if (filter.test(name)) {
                     zip.put(prefix + name, Files.readAllBytes(file), true);
                 }
             }
@@ -840,11 +857,7 @@ final class AndroidAppBuild {
                 continue;
             }
             try (ZipFile zipFile = new ZipFile(jar.toFile())) {
-                List<? extends ZipEntry> entries = zipFile.stream()
-                        .filter(entry -> !entry.isDirectory() && isJavaResource(entry.getName()))
-                        .sorted(Comparator.comparing(ZipEntry::getName))
-                        .toList();
-                for (ZipEntry entry : entries) {
+                for (ZipEntry entry : javaResources(zipFile, filter)) {
                     try (InputStream in = zipFile.getInputStream(entry)) {
                         zip.put(prefix + entry.getName(), in.readAllBytes(), true);
                     }
@@ -853,33 +866,71 @@ final class AndroidAppBuild {
         }
     }
 
-    // Excludes the files that the Android Gradle plugin excludes by default
+    // The entries of a jar going in the APK, sorted: none for the Kotlin multiplatform metadata of a root artifact,
+    // which Gradle doesn't put on the Android classpath
+    static List<? extends ZipEntry> javaResources(ZipFile jar, Predicate<String> filter) {
+        if (jar.getEntry(KOTLIN_MULTIPLATFORM_METADATA) != null) {
+            return List.of();
+        }
+        return jar.stream()
+                .filter(entry -> !entry.isDirectory() && filter.test(entry.getName()))
+                .sorted(Comparator.comparing(ZipEntry::getName))
+                .toList();
+    }
+
+    // The files that the Android Gradle plugin leaves out of the APK by default
+    private static final List<String> DEFAULT_EXCLUDES = List.of(
+            "/META-INF/LICENSE", "/META-INF/LICENSE.txt", "/META-INF/MANIFEST.MF", "/META-INF/**/MANIFEST.MF",
+            "/META-INF/NOTICE", "/META-INF/NOTICE.txt", "/META-INF/*.DSA", "/META-INF/*.EC", "/META-INF/*.SF",
+            "/META-INF/*.RSA", "/META-INF/maven/**", "/META-INF/proguard/*", "/META-INF/com.android.tools/**",
+            "/META-INF/*.kotlin_module", "/NOTICE", "/NOTICE.txt", "/LICENSE.txt", "/LICENSE",
+            "**/.svn/**", "**/CVS/**", "**/SCCS/**", "**/.*/**", "**/.*", "**/*~", "**/thumbs.db",
+            "**/picasa.ini", "**/about.html", "**/package.html", "**/overview.html", "**/protobuf.meta",
+            "**/_*", "**/_*/**", "**/*.kotlin_metadata");
+
+    private static final Predicate<String> DEFAULT_FILTER = javaResourceFilter(List.of());
+
+    // Kotlin multiplatform metadata of a root artifact: Gradle doesn't put these jars on the Android classpath
+    static final String KOTLIN_MULTIPLATFORM_METADATA = "META-INF/kotlin-project-structure-metadata.json";
+
     static boolean isJavaResource(String name) {
-        if (name.endsWith(".class") || name.endsWith("/") || name.endsWith(".kotlin_metadata")) {
-            return false;
-        }
-        String fileName = name.substring(name.lastIndexOf('/') + 1);
-        if (fileName.startsWith(".") || fileName.startsWith("_") || fileName.endsWith("~")) {
-            return false;
-        }
-        String upper = name.toUpperCase(Locale.ROOT);
-        if (Set.of("LICENSE", "LICENSE.TXT", "NOTICE", "NOTICE.TXT").contains(upper)) {
-            return false;
-        }
-        if (upper.startsWith("META-INF/")) {
-            String inMetaInf = upper.substring("META-INF/".length());
-            if (inMetaInf.equals("MANIFEST.MF") || inMetaInf.startsWith("LICENSE") || inMetaInf.startsWith("NOTICE")
-                    || inMetaInf.startsWith("MAVEN/")
-                    || inMetaInf.startsWith("VERSIONS/") || inMetaInf.startsWith("PROGUARD/")
-                    || inMetaInf.startsWith("COM.ANDROID.TOOLS/")) {
-                return false;
+        return DEFAULT_FILTER.test(name);
+    }
+
+    /**
+     * Tells the non-class files going in the APK: those not matching the default excludes of the Android Gradle
+     * plugin nor the given ones. The patterns are globs on the path in the APK, from its root ('/' prefix optional),
+     * where '*' doesn't cross directories and '**' does, as in packaging.resources.excludes of Gradle.
+     */
+    static Predicate<String> javaResourceFilter(List<String> excludes) {
+        List<Pattern> patterns = Stream.concat(DEFAULT_EXCLUDES.stream(), excludes.stream())
+                .map(AndroidAppBuild::globRegex)
+                .toList();
+        return name -> !name.endsWith(".class") && !name.endsWith("/")
+                && patterns.stream().noneMatch(pattern -> pattern.matcher("/" + name).matches());
+    }
+
+    // A glob on the path from the root of the APK, as '/META-INF/*.kotlin_module' or '**/.*'
+    static Pattern globRegex(String glob) {
+        String path = glob.startsWith("/") || glob.startsWith("**") ? glob : "/" + glob;
+        StringBuilder regex = new StringBuilder();
+        for (int i = 0; i < path.length(); i++) {
+            char c = path.charAt(i);
+            if (path.startsWith("**/", i)) {
+                regex.append("(?:.*/)?");
+                i += 2;
+            } else if (path.startsWith("**", i)) {
+                regex.append(".*");
+                i++;
+            } else if (c == '*') {
+                regex.append("[^/]*");
+            } else if (c == '?') {
+                regex.append("[^/]");
+            } else {
+                regex.append(Pattern.quote(String.valueOf(c)));
             }
-            if (!inMetaInf.contains("/") && (inMetaInf.endsWith(".SF") || inMetaInf.endsWith(".RSA")
-                    || inMetaInf.endsWith(".DSA") || inMetaInf.endsWith(".EC"))) {
-                return false;
-            }
         }
-        return true;
+        return Pattern.compile(regex.toString());
     }
 
     // Copies the entries of a zip produced by aapt2, keeping the uncompressed ones (as resources.arsc) uncompressed
@@ -1025,6 +1076,13 @@ final class AndroidAppBuild {
         int versionCode();
 
         String versionName();
+
+        /**
+         * Globs of the files left out of the APK, besides the default excludes of the Android Gradle plugin.
+         */
+        default List<String> packagingExcludes() {
+            return List.of();
+        }
 
         String manifestMergerVersion();
 

@@ -8,6 +8,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -128,18 +132,80 @@ class AppBuildTest {
     }
 
     @Test
-    void isJavaResource_excludesClassesSignaturesAndBuildMetadata() throws Exception {
+    void isJavaResource_excludesAsTheAndroidGradlePlugin() throws Exception {
         for (String kept : List.of("META-INF/services/kotlinx.coroutines.CoroutineExceptionHandler",
                 "META-INF/androidx.core_core.version", "kotlin/kotlin.kotlin_builtins", "okhttp3/publicsuffixes.gz",
-                "META-INF/x.kotlin_module")) {
+                "META-INF/androidx/graphics/graphics-shapes/LICENSE.txt", "META-INF/README.md", "a/x.kotlin_module")) {
             assertEquals(true, Internals.invokeStatic("AndroidAppBuild", "isJavaResource", kept), kept);
         }
         for (String excluded : List.of("a/B.class", "module-info.class", "META-INF/MANIFEST.MF",
                 "META-INF/CERT.SF", "META-INF/CERT.RSA", "META-INF/maven/g/a/pom.xml",
-                "META-INF/versions/9/module-info.class", "META-INF/LICENSE.txt", "META-INF/NOTICE",
-                "LICENSE", "kotlin/Any.kotlin_metadata", "a/.hidden", "META-INF/proguard/rules.pro",
-                "META-INF/com.android.tools/r8/rules.pro")) {
+                "META-INF/versions/9/module-info.class", "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                "META-INF/LICENSE.txt", "META-INF/NOTICE", "LICENSE", "kotlin/Any.kotlin_metadata", "a/.hidden",
+                ".git/config", "a/.svn/entries", "a/_private/x", "a/thumbs.db", "a/package.html",
+                "META-INF/proguard/rules.pro", "META-INF/com.android.tools/r8/rules.pro", "META-INF/x.kotlin_module")) {
             assertEquals(false, Internals.invokeStatic("AndroidAppBuild", "isJavaResource", excluded), excluded);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void javaResourceFilter_appliesTheGivenGlobs() throws Exception {
+        Predicate<String> filter = (Predicate<String>) Internals.invokeStatic("AndroidAppBuild",
+                "javaResourceFilter", List.of("META-INF/README.md", "/META-INF/CHANGES", "**/*.txt", "a/*.properties"));
+        for (String excluded : List.of("META-INF/README.md", "META-INF/CHANGES", "x.txt", "a/b/c.txt",
+                "a/x.properties", "META-INF/x.kotlin_module")) {
+            assertFalse(filter.test(excluded), excluded);
+        }
+        // '*' stays in its directory, and a glob without '**' is anchored at the root
+        for (String kept : List.of("a/b/x.properties", "b/META-INF/README.md", "META-INF/README.txt.gz",
+                "META-INF/services/a.B")) {
+            assertTrue(filter.test(kept), kept);
+        }
+    }
+
+    @Test
+    void javaResources_noneForTheKotlinMultiplatformMetadataJars() throws Exception {
+        Path metadataJar = tempDir.resolve("kotlinx-coroutines-core.jar");
+        Path jvmJar = tempDir.resolve("kotlinx-coroutines-core-jvm.jar");
+        writeJar(metadataJar, "META-INF/kotlin-project-structure-metadata.json", "commonMain/default/manifest");
+        writeJar(jvmJar, "META-INF/services/a.B", "a/B.class", "META-INF/x.kotlin_module");
+        assertEquals(List.of(), javaResourceNames(metadataJar));
+        assertEquals(List.of("META-INF/services/a.B"), javaResourceNames(jvmJar));
+    }
+
+    @Test
+    void extractNativeLibsFalse_fromApi23UnlessAManifestSetsIt() throws Exception {
+        Path manifest = tempDir.resolve("AndroidManifest.xml");
+        Files.writeString(manifest, "<manifest><application/></manifest>");
+        Path explicit = tempDir.resolve("explicit/AndroidManifest.xml");
+        Files.createDirectories(explicit.getParent());
+        Files.writeString(explicit, "<manifest><application android:extractNativeLibs=\"true\"/></manifest>");
+        assertEquals(true, Internals.invokeStatic("AndroidAppBuild", "extractNativeLibsFalse", 23,
+                List.of(manifest, tempDir.resolve("missing.xml"))));
+        assertEquals(false, Internals.invokeStatic("AndroidAppBuild", "extractNativeLibsFalse", 22, List.of(manifest)));
+        assertEquals(false, Internals.invokeStatic("AndroidAppBuild", "extractNativeLibsFalse", 23,
+                List.of(manifest, explicit)));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> javaResourceNames(Path jar) throws Exception {
+        try (ZipFile zipFile = new ZipFile(jar.toFile())) {
+            Predicate<String> filter = (Predicate<String>) Internals.invokeStatic("AndroidAppBuild",
+                    "javaResourceFilter", List.of());
+            List<? extends ZipEntry> entries = (List<? extends ZipEntry>) Internals.invokeStatic("AndroidAppBuild",
+                    "javaResources", zipFile, filter);
+            return entries.stream().map(ZipEntry::getName).toList();
+        }
+    }
+
+    private static void writeJar(Path jar, String... names) throws Exception {
+        try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(jar))) {
+            for (String name : names) {
+                out.putNextEntry(new ZipEntry(name));
+                out.write(1);
+                out.closeEntry();
+            }
         }
     }
 

@@ -203,6 +203,12 @@ public class AndroidKBean extends KBean {
     @JkDepSuggest(versionOnly = true, hint = "en,fr,de,es,it,pt,pt-rBR,ja,ko,zh-rCN,zh-rTW,ru,ar")
     public String resourceConfigurations;
 
+    @JkDoc("Files left out of an app's APK and bundle, as globs on their path in the APK, comma-separated, as " +
+            "'META-INF/README.md,**/*.txt': '*' matches within a directory, '**' across directories. They are " +
+            "left out besides the default excludes of the Android Gradle plugin, as packaging.resources.excludes " +
+            "in Gradle. Applies to the Java resources: the files of the jars and of the project that aren't classes.")
+    public String packagingExcludes;
+
     @JkDoc("Version code of an app: a positive integer, greater for each new version published.")
     public int versionCode = 1;
 
@@ -987,6 +993,13 @@ public class AndroidKBean extends KBean {
             return JkUtilsString.isBlank(resourceConfigurations) ? List.of()
                     : Arrays.stream(resourceConfigurations.split(",")).map(String::trim)
                     .filter(config -> !config.isEmpty()).toList();
+        }
+
+        @Override
+        public List<String> packagingExcludes() {
+            return JkUtilsString.isBlank(packagingExcludes) ? List.of()
+                    : Arrays.stream(packagingExcludes.split(",")).map(String::trim)
+                    .filter(pattern -> !pattern.isEmpty()).toList();
         }
 
         @Override
