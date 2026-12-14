@@ -374,6 +374,7 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.minSdk` | `24` | Minimum API level. |
 | `@android.targetSdk` | API level of `compileSdk` | API level an app targets. |
 | `@android.resourceConfigurations` | all | Languages and densities an app keeps, as `en,fr,pt-rBR` (`resourceConfigurations` in Gradle). |
+| `@android.packagingExcludes` | none | Files left out of the APK besides the default ones, as globs: `META-INF/README.md,**/*.txt` (`packaging.resources.excludes` in Gradle). |
 | `@android.lintDisable`, `lintConfig` | | Lint checks to disable, and a `lint.xml` configuration. |
 | `@android.testAnimationsDisabled` | `false` | Animations off during the instrumented tests. |
 | `@android.versionCode` | `1` | Version code of an app. |

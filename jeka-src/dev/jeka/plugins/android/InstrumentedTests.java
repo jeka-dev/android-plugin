@@ -193,8 +193,8 @@ final class InstrumentedTests {
             }
             for (Path jar : jars) {
                 try (ZipFile zipFile = new ZipFile(jar.toFile())) {
-                    for (ZipEntry entry : zipFile.stream().filter(e -> !e.isDirectory()
-                            && AndroidAppBuild.isJavaResource(e.getName())).toList()) {
+                    for (ZipEntry entry : AndroidAppBuild.javaResources(zipFile,
+                            AndroidAppBuild.javaResourceFilter(settings.packagingExcludes()))) {
                         try (InputStream in = zipFile.getInputStream(entry)) {
                             zip.put(entry.getName(), in.readAllBytes(), true);
                         }
