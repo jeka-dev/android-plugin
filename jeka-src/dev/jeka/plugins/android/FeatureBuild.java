@@ -59,10 +59,6 @@ final class FeatureBuild {
         return project.getOutputDir().resolve("android");
     }
 
-    Path moduleZip() {
-        return project.artifactLocator.getArtifactPath("", "zip");
-    }
-
     private Path linkedResources() {
         return workDir().resolve("resources-proto.ap_");
     }
