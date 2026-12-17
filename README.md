@@ -13,7 +13,7 @@ The plugin is designed for terminals, scripts and AI agents too: plain output, c
 and outputs written to known paths. The roadmap is in [#1](https://github.com/jeka-dev/android-plugin/issues/1).
 
 > **Status: all the phases of the roadmap.** Not released yet.
-> It needs JeKa 0.11.80 or greater: with older versions, the AAR dependencies declared without
+> It needs JeKa 0.11.83 or greater (tested with JeKa 0.11.83): with older versions, the AAR dependencies declared without
 > `<type>aar</type>` are not found or found in two versions, the code of Kotlin Multiplatform dependencies is
 > missing, the AAR can't be published, and the dependencies of each module are resolved again at each build.
 
