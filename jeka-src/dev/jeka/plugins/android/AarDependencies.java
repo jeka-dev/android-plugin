@@ -14,8 +14,7 @@ import java.util.*;
  * Makes the classpaths computed by JeKa use AAR dependencies: in resolution results, <i>.aar</i> files are
  * replaced by the jars they contain.
  * <p>
- * JeKa fetches the <i>.aar</i> file of a module having the <i>aar</i> packaging, even when declared without type,
- * from JeKa 0.11.80.
+ * JeKa fetches the <i>.aar</i> file of a module having the <i>aar</i> packaging, even when declared without type.
  */
 final class AarDependencies {
 

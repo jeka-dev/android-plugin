@@ -8,8 +8,6 @@ import dev.jeka.core.api.depmanagement.artifact.JkArtifactId;
 import dev.jeka.core.api.depmanagement.publication.JkMavenPublication;
 import dev.jeka.core.api.java.JkJavaVersion;
 import dev.jeka.core.api.project.JkProject;
-import dev.jeka.core.api.project.JkProjectPackaging;
-import dev.jeka.core.api.system.JkInfo;
 import dev.jeka.core.api.system.JkLog;
 import dev.jeka.core.api.utils.JkUtilsPath;
 import dev.jeka.core.api.utils.JkUtilsString;
@@ -36,7 +34,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 
 @JkDoc("""
         Builds Android libraries (AAR) and apps (APK, AAB) without Android Studio, and drives devices.
@@ -325,8 +322,6 @@ public class AndroidKBean extends KBean {
 
     private Aapt2 aapt2;
 
-    private boolean mainArtifactSet;
-
     // The build of a library, whose AAR is prepared before a publication
     private AndroidLibraryBuild publishedLibraryBuild;
 
@@ -344,9 +339,16 @@ public class AndroidKBean extends KBean {
         // Classpaths use the jars of AAR dependencies
         project.dependencyResolver.parameters.addResolveResultCustomizer(AarDependencies::withAarsExtracted);
         project.dependencyResolver.parameters.addResolveResultCustomizer(KotlinStdlibAlignment::align);
-        KotlinPlatforms.preferAndroid(project.dependencyResolver.parameters);
-        AarPreference.apply(project.dependencyResolver.parameters);
-        ResolutionCache.allow(project.dependencyResolver.parameters);
+        // Kotlin Multiplatform dependencies: their Android modules, then their JVM ones, as androidx.annotation,
+        // whose own jar is empty
+        project.dependencyResolver.parameters.setKotlinPlatforms("androidJvm", "jvm");
+        // The aar of a library publishing both a jar and an aar, as Gradle does, as com.github.bumptech.glide:glide,
+        // whose jar has no resources, nor the R class used at runtime
+        project.dependencyResolver.parameters.setPreferredPackagings("aar");
+        // The customizers give the same files for the same resolution (extracted AARs, named after their content),
+        // and the extraction of an outdated AAR of the build is deleted (AarArchive#deleteOutdatedExtractions):
+        // JeKa may cache the classpaths, otherwise the dependencies of each module are resolved at each build
+        project.dependencyResolver.parameters.setCustomizedFilesCacheable(true);
 
         // Compiles against android.jar, provided by the device at runtime
         project.compilation.dependencies.modify(deps -> deps.andFiles(androidJar()));
@@ -377,15 +379,9 @@ public class AndroidKBean extends KBean {
             project.compilation.dependencies.modify(deps -> deps.andFiles(baseClasspath()));
             project.compilation.addSourceGenerator(AndroidLibraryBuild.R_SOURCES_DIR_NAME,
                     (Path dir) -> build.generateResources(dir, base()));
-            mainArtifactSet = MainArtifact.setExtension(project.pack, "zip");
-            Consumer<Path> moduleMaker = target -> build.createModule(target, new Settings().dexer(),
-                    buildTypeOptions().debuggable);
-            if (mainArtifactSet) {
-                project.pack.setJarMaker(moduleMaker);
-            } else {
-                project.pack.actions.replaceOrAppend(JkProjectPackaging.CREATE_JAR_ACTION,
-                        () -> moduleMaker.accept(build.moduleZip()));
-            }
+            project.pack.setMainArtifactExt("zip");
+            project.pack.setJarMaker(target -> build.createModule(target, new Settings().dexer(),
+                    buildTypeOptions().debuggable));
             return;
         }
         if (type == Type.APP) {
@@ -397,13 +393,8 @@ public class AndroidKBean extends KBean {
             project.test.compilation.postCompileActions.append("android-test-config",
                     () -> build.writeTestConfig(project.test.compilation.layout.resolveClassDir()));
             addKspGenerator(project);
-            mainArtifactSet = MainArtifact.setExtension(project.pack, "apk");
-            if (mainArtifactSet) {
-                project.pack.setJarMaker(build::createApk);
-            } else {
-                project.pack.actions.replaceOrAppend(JkProjectPackaging.CREATE_JAR_ACTION,
-                        () -> build.createApk(build.apkPath()));
-            }
+            project.pack.setMainArtifactExt("apk");
+            project.pack.setJarMaker(build::createApk);
             return;
         }
         AndroidLibraryBuild build = libraryBuild(project);
@@ -415,13 +406,8 @@ public class AndroidKBean extends KBean {
         project.test.compilation.postCompileActions.append("android-test-config",
                 () -> build.writeTestConfig(project.test.compilation.layout.resolveClassDir()));
         addKspGenerator(project);
-        mainArtifactSet = MainArtifact.setExtension(project.pack, "aar");
-        if (mainArtifactSet) {
-            project.pack.setJarMaker(build::createAar);
-        } else {
-            project.pack.actions.replaceOrAppend(JkProjectPackaging.CREATE_JAR_ACTION,
-                    () -> build.createAar(build.aarPath()));
-        }
+        project.pack.setMainArtifactExt("aar");
+        project.pack.setJarMaker(build::createAar);
     }
 
     @JkDoc("Publishes the AAR of a library as the main artifact, with the 'aar' packaging in the POM.")
@@ -432,14 +418,6 @@ public class AndroidKBean extends KBean {
             publication.preActions.append("check-android-publication", () -> {
                 throw new IllegalStateException("An Android application is not published to a Maven repository: "
                         + "publish its bundle (android: bundle) to Google Play instead.");
-            });
-            return;
-        }
-        if (!mainArtifactSet) {
-            publication.preActions.append("check-android-publication", () -> {
-                throw new IllegalStateException("Publishing an AAR requires JeKa " + MainArtifact.MIN_JEKA_VERSION
-                        + " or greater, able to publish a main artifact other than a jar. Running JeKa: "
-                        + JkInfo.getJekaVersion());
             });
             return;
         }
@@ -506,8 +484,7 @@ public class AndroidKBean extends KBean {
         print("Resources", build.resDir() + existence(build.resDir()));
         print("Assets", build.assetsDir() + existence(build.assetsDir()));
         print("Consumer rules", build.consumerRules() + existence(build.consumerRules()));
-        print("Output AAR", (mainArtifactSet
-                ? project.artifactLocator.getMainArtifactPath() : build.aarPath()).toString());
+        print("Output AAR", project.artifactLocator.getMainArtifactPath().toString());
     }
 
     @JkDoc("Lists the variants of the app (flavors and build types), marking the selected one.")
