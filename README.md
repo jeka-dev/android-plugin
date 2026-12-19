@@ -448,7 +448,7 @@ dex files; it is signed with jarsigner.
 
 ## Samples
 
-From this repository, build the plugin first with `./jeka base: pack`, then:
+From this repository, build the plugin first with `./jeka jekasrc: pack`, then:
 
 - [samples/library](samples/library): a small library using AppCompat.
   `cd samples/library && ../../jeka -D@android.acceptLicense=true project: pack`

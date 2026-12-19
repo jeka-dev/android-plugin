@@ -3,7 +3,6 @@ package dev.jeka.plugins.android;
 import dev.jeka.core.api.file.JkPathFile;
 import dev.jeka.core.api.system.JkLocator;
 import dev.jeka.core.api.system.JkLog;
-import dev.jeka.core.api.utils.JkUtilsPath;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -128,7 +127,7 @@ final class Dexer {
         List<Path> programJars = jars.stream().map(path -> path.toAbsolutePath().normalize()).distinct().toList();
         Path outputDir = workDir.resolve("dex");
         recreate(outputDir);
-        JkUtilsPath.createDirectories(mappingFile.getParent());
+        AndroidFiles.createDirectories(mappingFile.getParent());
         List<String> args = new ArrayList<>(commonArgs(false));
         args.addAll(List.of("--output", outputDir.toString(), "--pg-map-output", mappingFile.toString()));
         rules.forEach(rule -> args.addAll(List.of("--pg-conf", rule.toString())));
@@ -141,7 +140,7 @@ final class Dexer {
         // The rules keeping the part of the desugared library used by the app, to shrink it
         Path desugaredLibRules = workDir.resolve("desugared-library-rules.pro");
         if (desugaring != null) {
-            JkUtilsPath.deleteIfExists(desugaredLibRules);
+            AndroidFiles.deleteIfExists(desugaredLibRules);
         }
         args.add(classesJar.toString());
         programJars.forEach(jar -> args.add(jar.toString()));
@@ -163,7 +162,7 @@ final class Dexer {
         if (Files.isDirectory(target)) {
             return target;
         }
-        JkUtilsPath.createDirectories(target.getParent());
+        AndroidFiles.createDirectories(target.getParent());
         try {
             Path temp = Files.createTempDirectory(target.getParent(), target.getFileName() + "-");
             List<String> args = new ArrayList<>(commonArgs(debug));
@@ -184,7 +183,7 @@ final class Dexer {
             Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
             // Created concurrently by another process
-            JkUtilsPath.deleteQuietly(temp, false);
+            AndroidFiles.deleteQuietly(temp, false);
             if (!Files.isDirectory(target)) {
                 throw e;
             }
@@ -193,7 +192,7 @@ final class Dexer {
 
     private void dexDependency(Path jar, List<Path> classpath, boolean debug, Path target) {
         Path parent = target.getParent();
-        JkUtilsPath.createDirectories(parent);
+        AndroidFiles.createDirectories(parent);
         try {
             Path temp = Files.createTempDirectory(parent, target.getFileName() + "-");
             List<String> args = new ArrayList<>(commonArgs(debug));
@@ -223,7 +222,7 @@ final class Dexer {
     List<Path> dexStandalone(Path jar, boolean debug) {
         Path target = cachedDexDir(jar, debug).resolveSibling("standalone-" + cachedDexDir(jar, debug).getFileName());
         if (!Files.isDirectory(target)) {
-            JkUtilsPath.createDirectories(target.getParent());
+            AndroidFiles.createDirectories(target.getParent());
             try {
                 Path temp = Files.createTempDirectory(target.getParent(), target.getFileName() + "-");
                 List<String> args = new ArrayList<>(commonArgs(debug));
@@ -279,7 +278,7 @@ final class Dexer {
         Path target = cacheDir().resolve(version).resolve("desugar_jdk_libs-" + desugaring.version() + "-api"
                 + minSdk + (debug ? "-debug" : ""));
         if (!Files.isDirectory(target)) {
-            JkUtilsPath.createDirectories(target.getParent());
+            AndroidFiles.createDirectories(target.getParent());
             try {
                 Path temp = Files.createTempDirectory(target.getParent(), target.getFileName() + "-");
                 List<String> args = new ArrayList<>(commonArgs(debug));
@@ -315,7 +314,7 @@ final class Dexer {
         } else if (parent != null && parent.getParent() != null && Files.exists(parent.getParent().resolve(".jeka-aar"))) {
             name = parent.getParent().getFileName() + "-" + name;
         }
-        String sha1 = JkPathFile.of(jar).getChecksum("SHA-1").substring(0, 12);
+        String sha1 = JkPathFile.of(jar).checksum("SHA-1").substring(0, 12);
         return cacheDir().resolve(version).resolve(name + "-" + sha1 + "-api" + minSdk + (debug ? "-debug" : "")
                 + desugaringSuffix());
     }
@@ -409,9 +408,9 @@ final class Dexer {
 
     private static void recreate(Path dir) {
         if (Files.exists(dir)) {
-            JkUtilsPath.deleteQuietly(dir, false);
+            AndroidFiles.deleteQuietly(dir, false);
         }
-        JkUtilsPath.createDirectories(dir);
+        AndroidFiles.createDirectories(dir);
     }
 
 }

@@ -1,7 +1,6 @@
 package dev.jeka.plugins.android;
 
 import dev.jeka.core.api.system.JkLog;
-import dev.jeka.core.api.utils.JkUtilsPath;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -227,7 +226,7 @@ final class AndroidManifests {
     }
 
     private static void write(Document document, Path target) {
-        JkUtilsPath.createDirectories(target.getParent());
+        AndroidFiles.createDirectories(target.getParent());
         removeBlankTextNodes(document.getDocumentElement());
         try {
             Transformer transformer = TransformerFactory.newInstance().newTransformer();

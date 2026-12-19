@@ -3,7 +3,6 @@ package dev.jeka.plugins.android;
 import dev.jeka.core.api.file.JkPathTree;
 import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.system.JkLog;
-import dev.jeka.core.api.utils.JkUtilsPath;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -43,9 +42,9 @@ final class Ksp {
      */
     void run(List<String> processors, List<String> options, Path outputDir) {
         outputDir = outputDir.toAbsolutePath();
-        JkPathTree.of(outputDir).createIfNotExist().deleteContent();
+        JkPathTree.of(outputDir).createIfNotExists().deleteContent();
         Path workDir = project.getOutputDir().resolve("android/ksp").toAbsolutePath();
-        JkUtilsPath.createDirectories(workDir);
+        AndroidFiles.createDirectories(workDir);
         List<Path> sourceRoots = new ArrayList<>();
         for (String dir : List.of("src/main/kotlin", "src/main/java")) {
             Path root = project.getBaseDir().resolve(dir).toAbsolutePath();

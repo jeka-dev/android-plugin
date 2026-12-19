@@ -1,11 +1,10 @@
 package dev.jeka.plugins.android;
 
+import dev.jeka.core.api.system.JkOs;
 import dev.jeka.core.api.java.JkJavaProcess;
 import dev.jeka.core.api.system.JkLocator;
 import dev.jeka.core.api.system.JkLog;
 import dev.jeka.core.api.system.JkProcess;
-import dev.jeka.core.api.utils.JkUtilsPath;
-import dev.jeka.core.api.utils.JkUtilsSystem;
 
 import java.io.File;
 import java.io.InputStream;
@@ -79,10 +78,10 @@ final class Signing {
         if (Files.isRegularFile(keystore)) {
             return;
         }
-        JkUtilsPath.createDirectories(keystore.getParent());
+        AndroidFiles.createDirectories(keystore.getParent());
         Path temp = keystore.resolveSibling("debug-" + ProcessHandle.current().pid() + ".keystore");
-        JkUtilsPath.deleteIfExists(temp);
-        Path keytool = JkJavaProcess.CURRENT_JAVA_EXEC_DIR.resolve(JkUtilsSystem.IS_WINDOWS ? "keytool.exe" : "keytool");
+        AndroidFiles.deleteIfExists(temp);
+        Path keytool = JkJavaProcess.CURRENT_JAVA_EXEC_DIR.resolve(JkOs.isWindows() ? "keytool.exe" : "keytool");
         Tools.run(JkProcess.of(keytool, "-genkeypair", "-keystore", temp.toString(),
                 "-storetype", "PKCS12", "-storepass", DEBUG_PASSWORD, "-keypass", DEBUG_PASSWORD,
                 "-alias", DEBUG_ALIAS, "-keyalg", "RSA", "-keysize", "2048", "-validity", "10950",
@@ -90,7 +89,7 @@ final class Signing {
         try {
             Files.move(temp, keystore);
         } catch (java.nio.file.FileAlreadyExistsException e) {
-            JkUtilsPath.deleteIfExists(temp);
+            AndroidFiles.deleteIfExists(temp);
         } catch (java.io.IOException e) {
             throw new java.io.UncheckedIOException(e);
         }
@@ -133,7 +132,7 @@ final class Signing {
      */
     static void signBundle(Path bundle, SigningConfig config) {
         Path jarsigner = JkJavaProcess.CURRENT_JAVA_EXEC_DIR.resolve(
-                JkUtilsSystem.IS_WINDOWS ? "jarsigner.exe" : "jarsigner");
+                JkOs.isWindows() ? "jarsigner.exe" : "jarsigner");
         if (!Files.isRegularFile(jarsigner)) {
             throw new IllegalStateException("No jarsigner found in " + jarsigner.getParent()
                     + ": signing a bundle needs a JDK, not a JRE.");
@@ -141,8 +140,8 @@ final class Signing {
         Tools.run(JkProcess.of(jarsigner, "-keystore", config.keystore().toString(),
                         "-storepass:env", "JEKA_ANDROID_STORE_PASSWORD", "-keypass:env", "JEKA_ANDROID_KEY_PASSWORD",
                         "-sigalg", "SHA256withRSA", "-digestalg", "SHA-256", bundle.toString(), config.keyAlias())
-                .setEnv("JEKA_ANDROID_STORE_PASSWORD", config.storePassword())
-                .setEnv("JEKA_ANDROID_KEY_PASSWORD", config.keyPassword()), "jarsigner");
+                .addEnv("JEKA_ANDROID_STORE_PASSWORD", config.storePassword())
+                .addEnv("JEKA_ANDROID_KEY_PASSWORD", config.keyPassword()), "jarsigner");
     }
 
     private static KeyStore.PrivateKeyEntry loadKey(SigningConfig config) {

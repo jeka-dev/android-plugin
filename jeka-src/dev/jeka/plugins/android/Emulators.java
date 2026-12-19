@@ -2,7 +2,6 @@ package dev.jeka.plugins.android;
 
 import dev.jeka.core.api.system.JkLocator;
 import dev.jeka.core.api.system.JkLog;
-import dev.jeka.core.api.utils.JkUtilsPath;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -49,7 +48,7 @@ final class Emulators {
         if (Files.isRegularFile(avdDir.resolve("config.ini"))) {
             return avdDir;
         }
-        JkUtilsPath.createDirectories(avdDir);
+        AndroidFiles.createDirectories(avdDir);
         String sysDir = sdk.getRootDir().relativize(systemImage).toString().replace('\\', '/') + "/";
         String config = String.join("\n",
                 "avd.ini.encoding=UTF-8",

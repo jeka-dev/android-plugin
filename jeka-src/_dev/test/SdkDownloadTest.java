@@ -39,7 +39,7 @@ class SdkDownloadTest {
     void downloadPackage_concurrently_downloadsOnce_andAllSucceed() throws Exception {
         byte[] zip = zip("android-99/android.jar", "fake android.jar");
         Path zipFile = Files.write(tempDir.resolve("package.zip"), zip);
-        String sha1 = JkPathFile.of(zipFile).getChecksum("SHA-1");
+        String sha1 = JkPathFile.of(zipFile).checksum("SHA-1");
         String index = "<repository><remotePackage path=\"" + PACKAGE + "\"><channelRef ref=\"channel-0\"/>"
                 + "<archives><archive><complete><size>" + zip.length + "</size><checksum>" + sha1
                 + "</checksum><url>package.zip</url></complete></archive></archives></remotePackage></repository>";

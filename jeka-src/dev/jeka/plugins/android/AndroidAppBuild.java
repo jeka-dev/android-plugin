@@ -4,7 +4,6 @@ import dev.jeka.core.api.file.JkPathFile;
 import dev.jeka.core.api.file.JkPathTree;
 import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.system.JkLog;
-import dev.jeka.core.api.utils.JkUtilsPath;
 
 import java.io.File;
 import java.io.IOException;
@@ -181,9 +180,9 @@ final class AndroidAppBuild {
             JkLog.info("Android resources are up to date.");
             return;
         }
-        JkUtilsPath.deleteIfExists(fingerprintFile);
-        JkPathTree.of(generatedSourceDir).createIfNotExist().deleteContent();
-        JkUtilsPath.createDirectories(workDir());
+        AndroidFiles.deleteIfExists(fingerprintFile);
+        JkPathTree.of(generatedSourceDir).createIfNotExists().deleteContent();
+        AndroidFiles.createDirectories(workDir());
 
         mergeManifests(aars);
 
@@ -193,7 +192,7 @@ final class AndroidAppBuild {
         for (int i = 0; i < resDirs.size(); i++) {
             aapt2.compileDir(resDirs.get(i), compiledRes(i));
         }
-        JkUtilsPath.deleteIfExists(compiledGeneratedRes());
+        AndroidFiles.deleteIfExists(compiledGeneratedRes());
         BuildConfigs.writeResValues(generatedResDir(), settings.resValues());
         if (AndroidLibraryBuild.hasFiles(generatedResDir())) {
             aapt2.compileDir(generatedResDir(), compiledGeneratedRes());
@@ -305,7 +304,7 @@ final class AndroidAppBuild {
     private void deleteCompiledRes() {
         try (Stream<Path> files = Files.list(workDir())) {
             files.filter(path -> path.getFileName().toString().startsWith("compiled-res"))
-                    .forEach(JkUtilsPath::deleteIfExists);
+                    .forEach(AndroidFiles::deleteIfExists);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -350,7 +349,7 @@ final class AndroidAppBuild {
                 "--remove-tools-declarations",
                 "--log", "WARNING",
                 "--out", mergedManifest().toString()));
-        JkUtilsPath.deleteIfExists(mergedManifest());
+        AndroidFiles.deleteIfExists(mergedManifest());
         String output = settings.tools().runJava(Tools.MANIFEST_MERGER + ":" + settings.manifestMergerVersion(),
                 "com.android.manifmerger.Merger", args);
         if (!Files.isRegularFile(mergedManifest())) {
@@ -423,9 +422,9 @@ final class AndroidAppBuild {
         }
         Path mergedAssets = workDir().resolve("merged-assets");
         if (Files.exists(mergedAssets)) {
-            JkUtilsPath.deleteQuietly(mergedAssets, false);
+            AndroidFiles.deleteQuietly(mergedAssets, false);
         }
-        JkUtilsPath.createDirectories(mergedAssets);
+        AndroidFiles.createDirectories(mergedAssets);
         List<Path> assetDirs = new ArrayList<>();
         aars().forEach(aar -> assetDirs.add(aar.getDir().resolve("assets")));
         sourceSetDirs().forEach(dir -> assetDirs.add(dir.resolve("assets")));
@@ -435,7 +434,7 @@ final class AndroidAppBuild {
             }
         }
         Path file = testClassDir.resolve("com/android/tools/test_config.properties");
-        JkUtilsPath.createDirectories(file.getParent());
+        AndroidFiles.createDirectories(file.getParent());
         String content = "android_resource_apk=" + escape(linkedResources()) + "\n"
                 + "android_merged_manifest=" + escape(mergedManifest()) + "\n"
                 + "android_merged_assets=" + escape(mergedAssets) + "\n"
@@ -531,7 +530,7 @@ final class AndroidAppBuild {
     private List<Path> proguardRules(List<Path> jars) {
         List<Path> result = new ArrayList<>();
         Path rulesDir = workDir().resolve("proguard");
-        JkPathTree.of(rulesDir).createIfNotExist().deleteContent();
+        JkPathTree.of(rulesDir).createIfNotExists().deleteContent();
         result.add(ProguardRules.writeDefault(rulesDir.resolve("default-rules.pro")));
         for (String file : settings.buildType().proguardFiles == null ? new String[0]
                 : settings.buildType().proguardFiles.trim().split("\\s+")) {
@@ -555,7 +554,7 @@ final class AndroidAppBuild {
 
     // The classes of the app and its R classes
     private static void writeClassesJar(Path classDir, Path rClassJar, Path target) {
-        JkUtilsPath.createDirectories(target.getParent());
+        AndroidFiles.createDirectories(target.getParent());
         try (ZipOutputStream zip = Zips.open(target, true)) {
             Set<String> names = new HashSet<>();
             if (Files.isDirectory(classDir)) {
@@ -612,21 +611,21 @@ final class AndroidAppBuild {
             JkLog.info("APK is up to date: %s", target);
             return;
         }
-        JkUtilsPath.deleteIfExists(fingerprintFile);
+        AndroidFiles.deleteIfExists(fingerprintFile);
         Path resources = linkedResources();
         if (shrinkResources()) {
             Path proto = task("link-proto-resources", this::linkProtoResources);
             Path shrunkProto = workDir().resolve("resources-proto-shrunk.ap_");
             task("dex", () -> dex(new Path[] {proto, shrunkProto}));
             resources = workDir().resolve("resources-shrunk.ap_");
-            JkUtilsPath.deleteIfExists(resources);
+            AndroidFiles.deleteIfExists(resources);
             settings.aapt2().convertToBinary(shrunkProto, resources);
         } else {
             task("dex", () -> dex(null));
         }
         Path apkResources = resources;
         Path unsigned = signingConfig == null ? target : workDir().resolve("unsigned.apk");
-        JkUtilsPath.createDirectories(target.getParent());
+        AndroidFiles.createDirectories(target.getParent());
         task("package-apk", () -> writeApk(unsigned, apkResources, null));
         if (signingConfig == null) {
             JkLog.warn("The APK is not signed: no keystore set for the %s build type. Set "
@@ -634,7 +633,7 @@ final class AndroidAppBuild {
                     settings.buildTypeName());
         } else {
             task("sign-apk", () -> settings.signing().signApk(unsigned, target, signingConfig, settings.minSdk()));
-            JkUtilsPath.deleteIfExists(unsigned);
+            AndroidFiles.deleteIfExists(unsigned);
         }
         if (settings.abiSplits() || settings.densitySplits()) {
             task("split-apks", () -> createSplits(target, apkResources, signingConfig));
@@ -750,7 +749,7 @@ final class AndroidAppBuild {
             writeApk(signingConfig == null ? target : unsigned, resources, abi);
             if (signingConfig != null) {
                 settings.signing().signApk(unsigned, target, signingConfig, settings.minSdk());
-                JkUtilsPath.deleteIfExists(unsigned);
+                AndroidFiles.deleteIfExists(unsigned);
             }
             JkLog.info("Split APK created at %s", target);
         }
@@ -785,7 +784,7 @@ final class AndroidAppBuild {
         sb.append("desugaring=").append(settings.desugaring()).append('\n');
         sb.append("classes=").append(checksum(project.compilation.layout.resolveClassDir())).append('\n');
         sb.append("r-classes=").append(Files.isRegularFile(rClassJar())
-                ? JkPathFile.of(rClassJar()).getChecksum("SHA-256") : "none").append('\n');
+                ? JkPathFile.of(rClassJar()).checksum("SHA-256") : "none").append('\n');
         sb.append("resources=").append(fileStamp(linkedResources())).append('\n');
         if (buildType.minify && buildType.proguardFiles != null) {
             for (String file : buildType.proguardFiles.trim().split("\\s+")) {
@@ -1001,14 +1000,14 @@ final class AndroidAppBuild {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        JkUtilsPath.createDirectories(target.getParent());
-        JkUtilsPath.deleteIfExists(target);
+        AndroidFiles.createDirectories(target.getParent());
+        AndroidFiles.deleteIfExists(target);
         // The dynamic feature modules, named after their split
         List<String> modules = new ArrayList<>(List.of(module.toString()));
         Path featuresDir = workDir().resolve("feature-modules");
         for (Map.Entry<String, Path> feature : settings.featureModules().entrySet()) {
             Path copy = featuresDir.resolve(feature.getKey() + ".zip");
-            JkUtilsPath.createDirectories(featuresDir);
+            AndroidFiles.createDirectories(featuresDir);
             try {
                 Files.copy(feature.getValue(), copy, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e) {
@@ -1025,7 +1024,7 @@ final class AndroidAppBuild {
         } else {
             Signing.signBundle(target, signingConfig);
         }
-        JkUtilsPath.deleteIfExists(module);
+        AndroidFiles.deleteIfExists(module);
         JkLog.info("Bundle (%s%s) created at %s", settings.buildTypeName(), signingConfig == null ? ", unsigned" : "",
                 target);
     }
