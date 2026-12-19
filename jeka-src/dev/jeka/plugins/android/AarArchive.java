@@ -2,8 +2,6 @@ package dev.jeka.plugins.android;
 
 import dev.jeka.core.api.file.JkPathFile;
 import dev.jeka.core.api.system.JkLocator;
-import dev.jeka.core.api.utils.JkUtilsPath;
-import dev.jeka.core.api.utils.JkUtilsZip;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -57,19 +55,19 @@ final class AarArchive {
     private static AarArchive doExtract(Path aarFile) {
         String name = aarFile.getFileName().toString();
         String baseName = name.substring(0, name.length() - ".aar".length());
-        String sha1 = JkPathFile.of(aarFile).getChecksum("SHA-1").substring(0, 12);
+        String sha1 = JkPathFile.of(aarFile).checksum("SHA-1").substring(0, 12);
         Path dir = cacheDir().resolve(baseName + "-" + sha1);
         if (!Files.exists(dir.resolve(MARKER))) {
-            JkUtilsPath.createDirectories(cacheDir());
+            AndroidFiles.createDirectories(cacheDir());
             try {
                 Path temp = Files.createTempDirectory(cacheDir(), baseName + "-");
-                JkUtilsZip.unzip(aarFile, temp);
+                AndroidFiles.unzip(aarFile, temp);
                 Files.writeString(temp.resolve(MARKER), aarFile.toString());
                 try {
                     Files.move(temp, dir, StandardCopyOption.ATOMIC_MOVE);
                 } catch (IOException e) {
                     // Extracted concurrently by another process
-                    JkUtilsPath.deleteQuietly(temp, false);
+                    AndroidFiles.deleteQuietly(temp, false);
                     if (!Files.exists(dir.resolve(MARKER))) {
                         throw e;
                     }
@@ -93,13 +91,13 @@ final class AarArchive {
         }
         String name = aarFile.getFileName().toString();
         String baseName = name.substring(0, name.length() - ".aar".length());
-        String current = baseName + "-" + JkPathFile.of(aarFile).getChecksum("SHA-1").substring(0, 12);
+        String current = baseName + "-" + JkPathFile.of(aarFile).checksum("SHA-1").substring(0, 12);
         java.util.regex.Pattern extraction = java.util.regex.Pattern.compile(
                 java.util.regex.Pattern.quote(baseName) + "-[0-9a-f]{12}");
         try (Stream<Path> dirs = Files.list(cacheDir)) {
             dirs.filter(dir -> extraction.matcher(dir.getFileName().toString()).matches())
                     .filter(dir -> !dir.getFileName().toString().equals(current))
-                    .forEach(dir -> JkUtilsPath.deleteQuietly(dir, false));
+                    .forEach(dir -> AndroidFiles.deleteQuietly(dir, false));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

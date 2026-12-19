@@ -1,6 +1,5 @@
 package dev.jeka.plugins.android;
 
-import dev.jeka.core.api.utils.JkUtilsPath;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -115,7 +114,7 @@ final class Previews {
         }
         sb.append("</body></html>\n");
         Path index = dir.resolve("index.html");
-        JkUtilsPath.createDirectories(dir);
+        AndroidFiles.createDirectories(dir);
         try {
             Files.writeString(index, sb.toString());
         } catch (IOException e) {

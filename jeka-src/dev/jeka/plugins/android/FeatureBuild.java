@@ -3,7 +3,6 @@ package dev.jeka.plugins.android;
 import dev.jeka.core.api.file.JkPathTree;
 import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.system.JkLog;
-import dev.jeka.core.api.utils.JkUtilsPath;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
@@ -72,13 +71,13 @@ final class FeatureBuild {
      * bundle), and generates its R class.
      */
     void generateResources(Path generatedSourceDir, Base base) {
-        JkPathTree.of(generatedSourceDir).createIfNotExist().deleteContent();
-        JkUtilsPath.createDirectories(workDir());
+        JkPathTree.of(generatedSourceDir).createIfNotExists().deleteContent();
+        AndroidFiles.createDirectories(workDir());
         Path manifest = workDir().resolve("AndroidManifest.xml");
         writeManifest(project.getBaseDir().resolve("src/main/AndroidManifest.xml"), base, manifest);
         Aapt2 aapt2 = settings.aapt2();
         Path compiledRes = workDir().resolve("compiled-res.zip");
-        JkUtilsPath.deleteIfExists(compiledRes);
+        AndroidFiles.deleteIfExists(compiledRes);
         Path resDir = project.getBaseDir().resolve("src/main/res");
         List<String> args = new ArrayList<>(List.of("--proto-format",
                 "-I", settings.androidJar().toString(),
@@ -126,7 +125,7 @@ final class FeatureBuild {
             Element usesSdk = document.createElement("uses-sdk");
             usesSdk.setAttributeNS(ANDROID_NS, "android:minSdkVersion", Integer.toString(minSdk));
             manifest.insertBefore(usesSdk, manifest.getFirstChild());
-            JkUtilsPath.createDirectories(target.getParent());
+            AndroidFiles.createDirectories(target.getParent());
             var transformer = TransformerFactory.newInstance().newTransformer();
             transformer.setOutputProperty(OutputKeys.INDENT, "yes");
             transformer.transform(new DOMSource(document), new StreamResult(target.toFile()));
@@ -158,7 +157,7 @@ final class FeatureBuild {
             throw new UncheckedIOException(e);
         }
         List<Path> dexFiles = dexer.dex(classesJar, List.of(), debug, workDir());
-        JkUtilsPath.createDirectories(target.getParent());
+        AndroidFiles.createDirectories(target.getParent());
         try (ApkZipWriter zip = new ApkZipWriter(target, settings.fastCompression())) {
             try (ZipFile zipFile = new ZipFile(linkedResources().toFile())) {
                 for (ZipEntry entry : zipFile.stream().filter(e -> !e.isDirectory()).toList()) {

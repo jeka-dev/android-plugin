@@ -1,7 +1,6 @@
 package dev.jeka.plugins.android;
 
 import dev.jeka.core.api.system.JkLocator;
-import dev.jeka.core.api.utils.JkUtilsPath;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -60,7 +59,7 @@ final class Desugaring {
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("No desugar_jdk_libs_configuration found in the "
                         + "dependencies of " + MODULE + ":" + version));
-        JkUtilsPath.createDirectories(target.getParent());
+        AndroidFiles.createDirectories(target.getParent());
         try (ZipFile zip = new ZipFile(configJar.toFile())) {
             ZipEntry entry = zip.getEntry(CONFIG_ENTRY);
             if (entry == null) {

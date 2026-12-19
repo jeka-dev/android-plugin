@@ -1,7 +1,6 @@
 package dev.jeka.plugins.android;
 
 import dev.jeka.core.api.file.JkPathTree;
-import dev.jeka.core.api.utils.JkUtilsPath;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -43,7 +42,7 @@ final class SourceSetMerger {
      * Merges the specified resource folders, the lowest priority first, into the target folder.
      */
     static void mergeResources(List<Path> resDirs, Path target) {
-        JkPathTree.of(target).createIfNotExist().deleteContent();
+        JkPathTree.of(target).createIfNotExists().deleteContent();
         // folder/name -> file, for the resources other than values
         Map<String, Path> files = new LinkedHashMap<>();
         // values folder -> file name -> documents, in priority order
@@ -83,8 +82,8 @@ final class SourceSetMerger {
         }
         files.forEach((key, file) -> {
             Path copy = target.resolve(key.substring(0, key.indexOf('/'))).resolve(file.getFileName().toString());
-            JkUtilsPath.createDirectories(copy.getParent());
-            JkUtilsPath.copy(file, copy, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            AndroidFiles.createDirectories(copy.getParent());
+            AndroidFiles.copy(file, copy, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         });
         values.forEach((folder, documents) -> documents.forEach((name, document) -> {
             if (!childElements(document.getDocumentElement()).isEmpty()) {
@@ -97,7 +96,7 @@ final class SourceSetMerger {
      * Copies the specified asset folders, the lowest priority first, into the target folder.
      */
     static void mergeAssets(List<Path> assetDirs, Path target) {
-        JkPathTree.of(target).createIfNotExist().deleteContent();
+        JkPathTree.of(target).createIfNotExists().deleteContent();
         for (Path dir : assetDirs) {
             if (Files.isDirectory(dir)) {
                 JkPathTree.of(dir).copyTo(target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -215,7 +214,7 @@ final class SourceSetMerger {
 
     private static void write(Document document, Path target) {
         try {
-            JkUtilsPath.createDirectories(target.getParent());
+            AndroidFiles.createDirectories(target.getParent());
             var transformer = TransformerFactory.newInstance().newTransformer();
             transformer.setOutputProperty(OutputKeys.ENCODING, "utf-8");
             transformer.transform(new DOMSource(document), new StreamResult(target.toFile()));

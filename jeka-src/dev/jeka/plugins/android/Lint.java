@@ -4,7 +4,6 @@ import dev.jeka.core.api.java.JkJavaProcess;
 import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.system.JkLog;
 import dev.jeka.core.api.system.JkProcResult;
-import dev.jeka.core.api.utils.JkUtilsPath;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -135,7 +134,7 @@ final class Lint {
      */
     Path manifestWithNamespace(Path mergedManifest, String namespace) {
         Path target = workDir().resolve("merged-AndroidManifest.xml");
-        JkUtilsPath.createDirectories(target.getParent());
+        AndroidFiles.createDirectories(target.getParent());
         try {
             Files.writeString(target, withPackage(Files.readString(mergedManifest), namespace));
         } catch (IOException e) {
@@ -159,7 +158,7 @@ final class Lint {
      */
     List<Path> namedAarJars(List<Path> classpath) {
         Path dir = workDir().resolve("aar-jars");
-        JkUtilsPath.createDirectories(dir);
+        AndroidFiles.createDirectories(dir);
         List<Path> result = new ArrayList<>();
         for (AarArchive aar : AarDependencies.aarsOf(classpath)) {
             Path classesJar = aar.getDir().resolve("classes.jar");
@@ -192,7 +191,7 @@ final class Lint {
      */
     Report run(String descriptor, Path sdkRoot, boolean warningsAsErrors, List<String> disabled, Path config) {
         Path workDir = workDir();
-        JkUtilsPath.createDirectories(workDir);
+        AndroidFiles.createDirectories(workDir);
         Path descriptorFile = workDir.resolve("project.xml");
         Path textReport = workDir.resolve("lint-results.txt");
         Path htmlReport = workDir.resolve("lint-results.html");

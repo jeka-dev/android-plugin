@@ -1,6 +1,5 @@
 package dev.jeka.plugins.android;
 
-import dev.jeka.core.api.utils.JkUtilsPath;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -163,7 +162,7 @@ final class RClassWriter {
             if (Files.isRegularFile(file) && Arrays.equals(Files.readAllBytes(file), content)) {
                 return;
             }
-            JkUtilsPath.createDirectories(file.getParent());
+            AndroidFiles.createDirectories(file.getParent());
             Files.write(file, content);
         } catch (IOException e) {
             throw new UncheckedIOException(e);

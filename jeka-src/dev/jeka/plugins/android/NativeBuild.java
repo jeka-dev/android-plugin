@@ -1,9 +1,8 @@
 package dev.jeka.plugins.android;
 
+import dev.jeka.core.api.system.JkOs;
 import dev.jeka.core.api.system.JkLog;
 import dev.jeka.core.api.system.JkProcess;
-import dev.jeka.core.api.utils.JkUtilsPath;
-import dev.jeka.core.api.utils.JkUtilsSystem;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -94,10 +93,10 @@ final class NativeBuild {
     }
 
     private void buildWithCmake(Path ndk, Path cmake, String abi, Options options, Path outputDir) {
-        String executable = cmake.resolve(JkUtilsSystem.IS_WINDOWS ? "bin/cmake.exe" : "bin/cmake").toString();
-        String ninja = cmake.resolve(JkUtilsSystem.IS_WINDOWS ? "bin/ninja.exe" : "bin/ninja").toString();
+        String executable = cmake.resolve(JkOs.isWindows() ? "bin/cmake.exe" : "bin/cmake").toString();
+        String ninja = cmake.resolve(JkOs.isWindows() ? "bin/ninja.exe" : "bin/ninja").toString();
         Path buildDir = workDir.resolve("native/" + (options.debug() ? "debug" : "release") + "/cmake").resolve(abi);
-        JkUtilsPath.createDirectories(outputDir);
+        AndroidFiles.createDirectories(outputDir);
         List<String> configure = new ArrayList<>(List.of(
                 "-S", cmakeLists().getParent().toString(),
                 "-B", buildDir.toString(),
@@ -116,7 +115,7 @@ final class NativeBuild {
     }
 
     private void buildWithNdkBuild(Path ndk, Options options, Path libsDir) {
-        Path ndkBuild = ndk.resolve(JkUtilsSystem.IS_WINDOWS ? "ndk-build.cmd" : "ndk-build");
+        Path ndkBuild = ndk.resolve(JkOs.isWindows() ? "ndk-build.cmd" : "ndk-build");
         List<String> args = new ArrayList<>(List.of(
                 "NDK_PROJECT_PATH=null",
                 "APP_BUILD_SCRIPT=" + androidMk(),
@@ -146,7 +145,7 @@ final class NativeBuild {
     // Removes the debug symbols, as the Android Gradle plugin does for release builds
     private static List<Path> strip(Path ndk, List<Path> libs, Path targetDir) {
         Path strip = llvmStrip(ndk);
-        JkUtilsPath.createDirectories(targetDir);
+        AndroidFiles.createDirectories(targetDir);
         List<Path> result = new ArrayList<>();
         for (Path lib : libs) {
             Path target = targetDir.resolve(lib.getFileName());
@@ -161,7 +160,7 @@ final class NativeBuild {
         try (Stream<Path> hosts = Files.list(prebuilt)) {
             Path host = hosts.filter(Files::isDirectory).findFirst()
                     .orElseThrow(() -> new IllegalStateException("No LLVM toolchain in " + prebuilt));
-            return host.resolve(JkUtilsSystem.IS_WINDOWS ? "bin/llvm-strip.exe" : "bin/llvm-strip");
+            return host.resolve(JkOs.isWindows() ? "bin/llvm-strip.exe" : "bin/llvm-strip");
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

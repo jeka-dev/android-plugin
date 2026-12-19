@@ -26,7 +26,7 @@ jobs:
 
     - name: Test and pack the plugin
       run: |
-        $JEKA -Djeka.version=. base: test pack --stacktrace
+        $JEKA -Djeka.version=. jekasrc: test pack --stacktrace
 
     # The samples use the Android SDK installed on the runner: nothing is downloaded from the SDK repository.
     - name: Build the samples
@@ -68,4 +68,4 @@ jobs:
         JEKA_CENTRAL_PORTAL_SIGN_KEY: ${{ secrets.GPG_SECRET_KEY}}
         JEKA_CENTRAL_PORTAL_SIGN_KEY_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
       run: |
-        ./jeka -cp=dev.jeka:centralportal-plugin base: test pack centralportal: publish --stacktrace
+        ./jeka -cp=dev.jeka:centralportal-plugin jekasrc: test pack centralportal: publish --stacktrace

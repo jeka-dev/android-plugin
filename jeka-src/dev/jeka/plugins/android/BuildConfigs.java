@@ -1,6 +1,5 @@
 package dev.jeka.plugins.android;
 
-import dev.jeka.core.api.utils.JkUtilsPath;
 
 import javax.lang.model.SourceVersion;
 import java.io.IOException;
@@ -129,7 +128,7 @@ final class BuildConfigs {
     static void writeResValues(Path resDir, List<Field> values) {
         Path file = resDir.resolve("values").resolve("generated.xml");
         if (values.isEmpty()) {
-            JkUtilsPath.deleteIfExists(file);
+            AndroidFiles.deleteIfExists(file);
             return;
         }
         StringBuilder sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
@@ -160,7 +159,7 @@ final class BuildConfigs {
             if (Files.isRegularFile(file) && Files.readString(file).equals(content)) {
                 return;
             }
-            JkUtilsPath.createDirectories(file.getParent());
+            AndroidFiles.createDirectories(file.getParent());
             Files.writeString(file, content, StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException(e);

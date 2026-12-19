@@ -1,6 +1,6 @@
 package _dev.test;
 
-import dev.jeka.core.api.utils.JkUtilsPath;
+import dev.jeka.core.api.file.JkPathTree;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -42,7 +42,7 @@ class RClassCacheTest {
             }
             Files.delete(cached);
         } finally {
-            JkUtilsPath.deleteQuietly(aarDir, false);
+            JkPathTree.of(aarDir).deleteRoot();
         }
     }
 
@@ -59,8 +59,8 @@ class RClassCacheTest {
             assertNotEquals(key, key("com.example.lib", otherRTxt));
             assertNotEquals(key("com.example.lib", rTxt, otherRTxt), key("com.example.lib", otherRTxt, rTxt));
         } finally {
-            JkUtilsPath.deleteQuietly(aarDir, false);
-            JkUtilsPath.deleteQuietly(otherAarDir, false);
+            JkPathTree.of(aarDir).deleteRoot();
+            JkPathTree.of(otherAarDir).deleteRoot();
         }
     }
 

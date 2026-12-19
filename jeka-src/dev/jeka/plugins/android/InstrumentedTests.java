@@ -11,7 +11,6 @@ import dev.jeka.core.api.java.JkJavaCompilerToolChain;
 import dev.jeka.core.api.java.JkJavaVersion;
 import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.system.JkLog;
-import dev.jeka.core.api.utils.JkUtilsPath;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -74,9 +73,9 @@ final class InstrumentedTests {
         }
         Path workDir = workDir();
         if (Files.exists(workDir)) {
-            JkUtilsPath.deleteQuietly(workDir, false);
+            AndroidFiles.deleteQuietly(workDir, false);
         }
-        JkUtilsPath.createDirectories(workDir);
+        AndroidFiles.createDirectories(workDir);
 
         // Test dependencies, with the versions of the app for the modules they share, as the Android Gradle plugin
         // does: the test APK runs in the process of the app, and other versions would shadow those of the app
@@ -132,7 +131,7 @@ final class InstrumentedTests {
 
         // R classes of the test AARs, as class files, then the tests
         Path rClassDir = workDir.resolve("r-classes");
-        JkPathTree.of(rClassDir).createIfNotExist().deleteContent();
+        JkPathTree.of(rClassDir).createIfNotExists().deleteContent();
         Map<String, String> values = Files.isRegularFile(rTxt) ? RClassWriter.readValues(rTxt) : Map.of();
         // The R class of the tests, for their own resources
         if (hasTestRes) {

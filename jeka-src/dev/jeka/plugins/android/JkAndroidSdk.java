@@ -1,12 +1,9 @@
 package dev.jeka.plugins.android;
 
-import dev.jeka.core.api.http.JkHttpRequest;
+import dev.jeka.core.api.system.JkOs;
 import dev.jeka.core.api.file.JkPathFile;
 import dev.jeka.core.api.system.JkLocator;
 import dev.jeka.core.api.system.JkLog;
-import dev.jeka.core.api.utils.JkUtilsPath;
-import dev.jeka.core.api.utils.JkUtilsSystem;
-import dev.jeka.core.api.utils.JkUtilsZip;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
@@ -166,7 +163,7 @@ public final class JkAndroidSdk {
      * @throws IllegalStateException if adb is missing from a local SDK, or if the license is not accepted.
      */
     public Path getAdb() {
-        String fileName = JkUtilsSystem.IS_WINDOWS ? "adb.exe" : "adb";
+        String fileName = JkOs.isWindows() ? "adb.exe" : "adb";
         Path adb = getPlatformToolsDir().resolve(fileName);
         if (Files.isRegularFile(adb)) {
             return adb;
@@ -207,7 +204,7 @@ public final class JkAndroidSdk {
         }
         try {
             Path lockFile = lockFile(key);
-            JkUtilsPath.createDirectories(lockFile.getParent());
+            AndroidFiles.createDirectories(lockFile.getParent());
             try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE,
                     StandardOpenOption.WRITE)) {
                 FileLock fileLock = channel.tryLock();
@@ -250,25 +247,25 @@ public final class JkAndroidSdk {
             String url = baseUrl + archive.url;
             JkLog.info("Downloading %s (%s MB) from %s", packagePath, archive.size / (1024 * 1024), url);
             Path cacheDir = getCacheDir();
-            JkUtilsPath.createDirectories(cacheDir);
+            AndroidFiles.createDirectories(cacheDir);
             Path zip = Files.createTempFile(cacheDir, "package-", ".zip");
             Path extractDir = Files.createTempDirectory(cacheDir, "package-");
             try {
-                JkHttpRequest.of(url).downloadFile(zip);
-                String sha1 = JkPathFile.of(zip).getChecksum("SHA-1");
+                AndroidFiles.download(url, zip);
+                String sha1 = JkPathFile.of(zip).checksum("SHA-1");
                 if (!archive.sha1.equalsIgnoreCase(sha1)) {
                     throw new IllegalStateException("Checksum mismatch for " + url + ": expected SHA-1 "
                             + archive.sha1 + " but got " + sha1);
                 }
                 boolean systemUnzip = unzip(zip, extractDir);
                 Path content = findDirContaining(extractDir, markerFile);
-                if (!JkUtilsSystem.IS_WINDOWS && !systemUnzip) {
+                if (!JkOs.isWindows() && !systemUnzip) {
                     setExecutable(content);
                 }
-                JkUtilsPath.createDirectories(target.getParent());
+                AndroidFiles.createDirectories(target.getParent());
                 if (Files.exists(target)) {
                     // Left incomplete, as its marker file is missing (checked under the lock)
-                    JkUtilsPath.deleteQuietly(target, false);
+                    AndroidFiles.deleteQuietly(target, false);
                 }
                 try {
                     Files.move(content, target, StandardCopyOption.ATOMIC_MOVE);
@@ -283,9 +280,9 @@ public final class JkAndroidSdk {
                 }
                 JkLog.info("%s installed in %s", packagePath, target);
             } finally {
-                JkUtilsPath.deleteIfExists(zip);
+                AndroidFiles.deleteIfExists(zip);
                 if (Files.exists(extractDir)) {
-                    JkUtilsPath.deleteQuietly(extractDir, false);
+                    AndroidFiles.deleteQuietly(extractDir, false);
                 }
             }
         } catch (IOException e) {
@@ -298,7 +295,7 @@ public final class JkAndroidSdk {
     // The unzip command keeps the permissions and the symbolic links, as those of the frameworks of the emulator on
     // macOS: it is used when available. Returns false if the archive is extracted by Java instead.
     private static boolean unzip(Path zip, Path targetDir) {
-        if (!JkUtilsSystem.IS_WINDOWS) {
+        if (!JkOs.isWindows()) {
             try {
                 Process process = new ProcessBuilder("unzip", "-q", "-o", zip.toString(), "-d", targetDir.toString())
                         .redirectErrorStream(true)
@@ -314,7 +311,7 @@ public final class JkAndroidSdk {
                 throw new IllegalStateException(e);
             }
         }
-        JkUtilsZip.unzip(zip, targetDir);
+        AndroidFiles.unzip(zip, targetDir);
         return false;
     }
 
@@ -360,7 +357,7 @@ public final class JkAndroidSdk {
      */
     public Path getCmake(String version) {
         Path dir = getRootDir().resolve("cmake").resolve(version);
-        String executable = JkUtilsSystem.IS_WINDOWS ? "bin/cmake.exe" : "bin/cmake";
+        String executable = JkOs.isWindows() ? "bin/cmake.exe" : "bin/cmake";
         if (Files.isRegularFile(dir.resolve(executable))) {
             return dir;
         }
@@ -386,7 +383,7 @@ public final class JkAndroidSdk {
      * Returns the emulator executable, downloading the emulator first if needed.
      */
     public Path getEmulator() {
-        String fileName = JkUtilsSystem.IS_WINDOWS ? "emulator.exe" : "emulator";
+        String fileName = JkOs.isWindows() ? "emulator.exe" : "emulator";
         Path emulator = getEmulatorDir().resolve(fileName);
         if (Files.isRegularFile(emulator)) {
             return emulator;
@@ -440,7 +437,7 @@ public final class JkAndroidSdk {
         if (arch.equals("aarch64") || arch.equals("arm64")) {
             return "aarch64";
         }
-        if (JkUtilsSystem.IS_MACOS) {
+        if (JkOs.isMacOs()) {
             try {
                 Process process = new ProcessBuilder("sysctl", "-n", "hw.optional.arm64")
                         .redirectErrorStream(true).start();
@@ -480,10 +477,10 @@ public final class JkAndroidSdk {
             throw new java.io.UncheckedIOException(e);
         }
         try {
-            JkHttpRequest.of(indexUrl).downloadFile(index);
+            AndroidFiles.download(indexUrl, index);
             return findArchive(index, packagePath);
         } finally {
-            JkUtilsPath.deleteIfExists(index);
+            AndroidFiles.deleteIfExists(index);
         }
     }
 

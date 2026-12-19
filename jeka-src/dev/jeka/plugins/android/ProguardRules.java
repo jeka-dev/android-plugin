@@ -1,6 +1,5 @@
 package dev.jeka.plugins.android;
 
-import dev.jeka.core.api.utils.JkUtilsPath;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -100,7 +99,7 @@ final class ProguardRules {
             """;
 
     static Path writeMainDexDefault(Path target) {
-        JkUtilsPath.createDirectories(target.getParent());
+        AndroidFiles.createDirectories(target.getParent());
         try {
             Files.writeString(target, MAIN_DEX_DEFAULT);
         } catch (IOException e) {
@@ -110,7 +109,7 @@ final class ProguardRules {
     }
 
     static Path writeDefault(Path target) {
-        JkUtilsPath.createDirectories(target.getParent());
+        AndroidFiles.createDirectories(target.getParent());
         try {
             Files.writeString(target, DEFAULT);
         } catch (IOException e) {

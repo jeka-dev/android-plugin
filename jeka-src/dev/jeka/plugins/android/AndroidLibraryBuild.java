@@ -3,7 +3,6 @@ package dev.jeka.plugins.android;
 import dev.jeka.core.api.file.JkPathTree;
 import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.system.JkLog;
-import dev.jeka.core.api.utils.JkUtilsPath;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -141,9 +140,9 @@ final class AndroidLibraryBuild {
             JkLog.info("Android resources are up to date.");
             return;
         }
-        JkUtilsPath.deleteIfExists(fingerprintFile);
-        JkPathTree.of(generatedSourceDir).createIfNotExist().deleteContent();
-        JkUtilsPath.createDirectories(workDir());
+        AndroidFiles.deleteIfExists(fingerprintFile);
+        JkPathTree.of(generatedSourceDir).createIfNotExists().deleteContent();
+        AndroidFiles.createDirectories(workDir());
 
         AndroidManifests.processLibraryManifest(sourceManifest(), settings.namespace(), settings.minSdk(),
                 processedManifest());
@@ -157,14 +156,14 @@ final class AndroidLibraryBuild {
 
         Aapt2 aapt2 = settings.aapt2();
         Path compiledRes = workDir().resolve("compiled-res.zip");
-        JkUtilsPath.deleteIfExists(compiledRes);
+        AndroidFiles.deleteIfExists(compiledRes);
         boolean hasRes = hasFiles(resDir);
         if (hasRes) {
             aapt2.compileDir(resDir, compiledRes);
         }
         // Resources generated from @android.resValues, packed in the AAR with the others
         Path compiledGeneratedRes = workDir().resolve("compiled-generated-res.zip");
-        JkUtilsPath.deleteIfExists(compiledGeneratedRes);
+        AndroidFiles.deleteIfExists(compiledGeneratedRes);
         BuildConfigs.writeResValues(generatedResDir(), settings.resValues());
         boolean hasGeneratedRes = hasFiles(generatedResDir());
         if (hasGeneratedRes) {
@@ -315,7 +314,7 @@ final class AndroidLibraryBuild {
         }
         compiledResources.forEach(compiled -> args.addAll(List.of("-R", compiled.toString())));
         aapt2.link(args);
-        JkUtilsPath.deleteIfExists(workDir().resolve("resources-verify.ap_"));
+        AndroidFiles.deleteIfExists(workDir().resolve("resources-verify.ap_"));
     }
 
     private String resourcesFingerprint(List<AarArchive> aars, Path androidJar) {
@@ -359,7 +358,7 @@ final class AndroidLibraryBuild {
             return;
         }
         Path testWorkDir = workDir().resolve("unit-tests");
-        JkPathTree.of(testWorkDir).createIfNotExist().deleteContent();
+        JkPathTree.of(testWorkDir).createIfNotExists().deleteContent();
         List<AarArchive> aars = AarDependencies.aarsOf(project.test.compilation.resolveDependenciesAsFiles());
         // Assets of the AARs, then of the library: in the resource APK, where Robolectric reads them
         Path assets = testWorkDir.resolve("merged-assets");
@@ -407,7 +406,7 @@ final class AndroidLibraryBuild {
         writers.forEach((packageName, writer) -> writer.writeClasses(testClassDir, packageName));
 
         Path file = testClassDir.resolve("com/android/tools/test_config.properties");
-        JkUtilsPath.createDirectories(file.getParent());
+        AndroidFiles.createDirectories(file.getParent());
         writeQuietly(file, "android_resource_apk=" + escape(resources) + "\n"
                 + "android_merged_manifest=" + escape(processedManifest()) + "\n"
                 + "android_merged_assets=" + escape(assets) + "\n"
@@ -427,7 +426,7 @@ final class AndroidLibraryBuild {
     void createAar(Path target) {
         Path classDir = project.compilation.layout.resolveClassDir();
         Set<String> rPackagePaths = rPackagePaths();
-        JkUtilsPath.createDirectories(target.getParent());
+        AndroidFiles.createDirectories(target.getParent());
         Path assets = variantAssetsDir();
         if (!assets.equals(assetsDir())) {
             SourceSetMerger.mergeAssets(sourceSetDirs().stream().map(dir -> dir.resolve("assets")).toList(), assets);
@@ -444,9 +443,9 @@ final class AndroidLibraryBuild {
             JkLog.info("AAR is up to date: %s", target);
             return;
         }
-        JkUtilsPath.deleteIfExists(fingerprintFile);
+        AndroidFiles.deleteIfExists(fingerprintFile);
         Path classesJar = workDir().resolve("classes.jar");
-        JkUtilsPath.deleteIfExists(publishableMarker());
+        AndroidFiles.deleteIfExists(publishableMarker());
         writeClassesJar(classDir, rPackagePaths, classesJar, fast);
         try (ZipOutputStream zip = Zips.open(target, fast)) {
             Zips.putFile(zip, "AndroidManifest.xml", processedManifest());
@@ -531,7 +530,7 @@ final class AndroidLibraryBuild {
     }
 
     private static void writeClassesJar(Path classDir, Set<String> rPackagePaths, Path target, boolean fast) {
-        JkUtilsPath.createDirectories(target.getParent());
+        AndroidFiles.createDirectories(target.getParent());
         try (ZipOutputStream zip = Zips.open(target, fast)) {
             if (Files.isDirectory(classDir)) {
                 for (Path file : Zips.sortedFiles(classDir)) {

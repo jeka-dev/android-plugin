@@ -11,8 +11,6 @@ import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.project.JkProjectPackaging;
 import dev.jeka.core.api.system.JkInfo;
 import dev.jeka.core.api.system.JkLog;
-import dev.jeka.core.api.utils.JkUtilsPath;
-import dev.jeka.core.api.utils.JkUtilsString;
 import dev.jeka.core.tool.JkDoc;
 import dev.jeka.core.tool.JkInject;
 import dev.jeka.core.tool.JkMultiValue;
@@ -464,9 +462,9 @@ public class AndroidKBean extends KBean {
                 : " (downloaded on first build)";
         Path aapt2Exe = aapt2().cachedExecutable();
         print("Type", type.name().toLowerCase());
-        print("Namespace", JkUtilsString.isBlank(namespace) ? "<not set>" : namespace);
+        print("Namespace", (namespace == null || namespace.isBlank()) ? "<not set>" : namespace);
         if (type == Type.APP) {
-            print("Application id", JkUtilsString.isBlank(namespace) && JkUtilsString.isBlank(applicationId)
+            print("Application id", (namespace == null || namespace.isBlank()) && (applicationId == null || applicationId.isBlank())
                     ? "<not set>" : resolvedApplicationId());
             print("Version", resolvedVersionName() + " (code " + resolvedVersionCode() + ")");
         }
@@ -498,7 +496,7 @@ public class AndroidKBean extends KBean {
             print("Signing", signingConfig == null ? "<none: unsigned>" : signingConfig.toString());
             print("Output APK", build.apkPath().toString());
             print("Output bundle", build.bundlePath().toString());
-            print("Device", JkUtilsString.isBlank(device) ? "<the only connected one>" : device);
+            print("Device", (device == null || device.isBlank()) ? "<the only connected one>" : device);
             return;
         }
         AndroidLibraryBuild build = libraryBuild(project);
@@ -561,11 +559,11 @@ public class AndroidKBean extends KBean {
                     "--ks-pass=file:" + passwordFile, "--key-pass=file:" + keyPasswordFile));
             tools.runJava(bundletool, "com.android.tools.build.bundletool.BundleToolMain", List.of("install-apks",
                     "--apks=" + apks, "--adb=" + sdk().getAdb(), "--device-id=" + serial));
-            JkUtilsPath.deleteIfExists(keyPasswordFile);
+            AndroidFiles.deleteIfExists(keyPasswordFile);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } finally {
-            JkUtilsPath.deleteIfExists(passwordFile);
+            AndroidFiles.deleteIfExists(passwordFile);
         }
         System.out.println("Installed " + bundle.getFileName() + " on " + serial);
     }
@@ -633,7 +631,7 @@ public class AndroidKBean extends KBean {
         String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
         Path target = projectKBean.project.getOutputDir().resolve("android/screenshots/screenshot-" + timestamp
                 + ".png");
-        JkUtilsPath.createDirectories(target.getParent());
+        AndroidFiles.createDirectories(target.getParent());
         try {
             Files.write(target, png);
         } catch (IOException e) {
@@ -655,7 +653,7 @@ public class AndroidKBean extends KBean {
     @JkDoc("Stops the emulator: the one of @android.device, or the only one running.")
     public void emulatorStop() {
         Adb adb = adb();
-        String serial = JkUtilsString.isBlank(device) ? adb.devices().stream()
+        String serial = (device == null || device.isBlank()) ? adb.devices().stream()
                 .map(Adb.Device::serial)
                 .filter(candidate -> candidate.startsWith("emulator-"))
                 .reduce((first, second) -> {
@@ -679,7 +677,7 @@ public class AndroidKBean extends KBean {
             "'android: previewCheck', in previewReferenceDir.")
     public void previewRecord() {
         Path referenceDir = getBaseDir().resolve(previewReferenceDir);
-        JkUtilsPath.createDirectories(referenceDir);
+        AndroidFiles.createDirectories(referenceDir);
         for (Path png : renderPreviews().values()) {
             try {
                 Files.copy(png, referenceDir.resolve(png.getFileName()), StandardCopyOption.REPLACE_EXISTING);
@@ -697,7 +695,7 @@ public class AndroidKBean extends KBean {
         Path referenceDir = getBaseDir().resolve(previewReferenceDir);
         Path diffDir = projectKBean.project.getOutputDir().resolve("android/previews/diffs");
         if (Files.exists(diffDir)) {
-            JkUtilsPath.deleteQuietly(diffDir, false);
+            AndroidFiles.deleteQuietly(diffDir, false);
         }
         int failures = 0;
         for (Map.Entry<Previews.Preview, Path> entry : renderPreviews().entrySet()) {
@@ -743,16 +741,16 @@ public class AndroidKBean extends KBean {
             throw new UncheckedIOException(e);
         }
         List<Previews.Preview> previews = Previews.find(getBaseDir().resolve("src/main/kotlin")).stream()
-                .filter(p -> JkUtilsString.isBlank(previewFilter) || p.function().contains(previewFilter.trim()))
+                .filter(p -> (previewFilter == null || previewFilter.isBlank()) || p.function().contains(previewFilter.trim()))
                 .toList();
         if (previews.isEmpty()) {
             throw new IllegalStateException("No top-level @Preview function found in src/main/kotlin"
-                    + (JkUtilsString.isBlank(previewFilter) ? "." : " matching '" + previewFilter.trim() + "'."));
+                    + ((previewFilter == null || previewFilter.isBlank()) ? "." : " matching '" + previewFilter.trim() + "'."));
         }
         String serial = installApk(build);
         Adb adb = adb();
         Path dir = projectKBean.project.getOutputDir().resolve("android/previews");
-        JkUtilsPath.createDirectories(dir);
+        AndroidFiles.createDirectories(dir);
         Map<Previews.Preview, Path> result = new LinkedHashMap<>();
         adb.demoMode(serial, true);
         try {
@@ -794,11 +792,11 @@ public class AndroidKBean extends KBean {
         String serial = installApk(build);
         adb.install(serial, testApk);
         String output = adb.instrument(serial, tests.testApplicationId(), InstrumentedTests.RUNNER,
-                JkUtilsString.isBlank(testClass) ? null : testClass.trim(), testAnimationsDisabled);
+                (testClass == null || testClass.isBlank()) ? null : testClass.trim(), testAnimationsDisabled);
         InstrumentedTests.Results results = InstrumentedTests.parse(output);
         String report = InstrumentedTests.format(results);
         Path reportFile = projectKBean.project.getOutputDir().resolve("android/test-results/connected.txt");
-        JkUtilsPath.createDirectories(reportFile.getParent());
+        AndroidFiles.createDirectories(reportFile.getParent());
         try {
             Files.writeString(reportFile, report);
             Files.writeString(reportFile.resolveSibling("connected-raw.txt"), output);
@@ -844,9 +842,9 @@ public class AndroidKBean extends KBean {
                 javaVersion == null ? null : javaVersion.toString(), sourceSetDirs, mergedManifest,
                 project.compilation.layout.resolveClassDir(), lintSources(project), classpath,
                 coreLibraryDesugaring);
-        List<String> disabled = JkUtilsString.isBlank(lintDisable) ? List.of()
+        List<String> disabled = (lintDisable == null || lintDisable.isBlank()) ? List.of()
                 : Arrays.stream(lintDisable.split("[,\\s]+")).filter(id -> !id.isEmpty()).toList();
-        Path config = JkUtilsString.isBlank(lintConfig) ? null : getBaseDir().resolve(lintConfig.trim());
+        Path config = (lintConfig == null || lintConfig.isBlank()) ? null : getBaseDir().resolve(lintConfig.trim());
         Lint.Report report = lint.run(descriptor, sdk.getRootDir(),
                 lintWarningsAsErrors, disabled, config);
         try {
@@ -865,7 +863,7 @@ public class AndroidKBean extends KBean {
     private List<Path> lintSources(JkProject project) {
         Path target = project.getOutputDir().resolve("android/lint/sources");
         if (Files.exists(target)) {
-            JkUtilsPath.deleteQuietly(target, false);
+            AndroidFiles.deleteQuietly(target, false);
         }
         List<Path> result = new ArrayList<>();
         for (Path dir : project.compilation.getGeneratedSourceDirs()) {
@@ -886,7 +884,7 @@ public class AndroidKBean extends KBean {
         String serial = adb.selectDevice(device);
         String xml = adb.uiDump(serial);
         Path target = projectKBean.project.getOutputDir().resolve("android/ui-dumps/ui-" + timestamp() + ".xml");
-        JkUtilsPath.createDirectories(target.getParent());
+        AndroidFiles.createDirectories(target.getParent());
         try {
             Files.writeString(target, xml);
         } catch (IOException e) {
@@ -899,28 +897,28 @@ public class AndroidKBean extends KBean {
     @JkDoc("Sends input to the device, in this order: tap, swipe, text, key (see these options), as " +
             "'jeka android: input tap=540,1200 text=hello key=ENTER'.")
     public void input() {
-        if (JkUtilsString.isBlank(tap) && JkUtilsString.isBlank(swipe) && JkUtilsString.isBlank(text)
-                && JkUtilsString.isBlank(key)) {
+        if ((tap == null || tap.isBlank()) && (swipe == null || swipe.isBlank()) && (text == null || text.isBlank())
+                && (key == null || key.isBlank())) {
             throw new IllegalStateException("Nothing to send: set tap, swipe, text or key, as "
                     + "'jeka android: input tap=540,1200'.");
         }
         Adb adb = adb();
         String serial = adb.selectDevice(device);
-        if (!JkUtilsString.isBlank(tap)) {
+        if (!(tap == null || tap.isBlank())) {
             int[] point = ints("tap", tap, 2, 2);
             adb.tap(serial, point[0], point[1]);
             System.out.println("Tapped " + point[0] + "," + point[1]);
         }
-        if (!JkUtilsString.isBlank(swipe)) {
+        if (!(swipe == null || swipe.isBlank())) {
             int[] points = ints("swipe", swipe, 4, 5);
             adb.swipe(serial, points[0], points[1], points[2], points[3], points.length == 5 ? points[4] : 300);
             System.out.println("Swiped " + swipe.trim());
         }
-        if (!JkUtilsString.isBlank(text)) {
+        if (!(text == null || text.isBlank())) {
             adb.text(serial, text);
             System.out.println("Typed " + text.length() + " characters");
         }
-        if (!JkUtilsString.isBlank(key)) {
+        if (!(key == null || key.isBlank())) {
             adb.key(serial, key);
             System.out.println("Pressed " + key.trim());
         }
@@ -990,14 +988,14 @@ public class AndroidKBean extends KBean {
 
         @Override
         public List<String> resourceConfigurations() {
-            return JkUtilsString.isBlank(resourceConfigurations) ? List.of()
+            return (resourceConfigurations == null || resourceConfigurations.isBlank()) ? List.of()
                     : Arrays.stream(resourceConfigurations.split(",")).map(String::trim)
                     .filter(config -> !config.isEmpty()).toList();
         }
 
         @Override
         public List<String> packagingExcludes() {
-            return JkUtilsString.isBlank(packagingExcludes) ? List.of()
+            return (packagingExcludes == null || packagingExcludes.isBlank()) ? List.of()
                     : Arrays.stream(packagingExcludes.split(",")).map(String::trim)
                     .filter(pattern -> !pattern.isEmpty()).toList();
         }
@@ -1025,14 +1023,14 @@ public class AndroidKBean extends KBean {
         @Override
         public Map<String, Path> featureModules() {
             Map<String, Path> result = new LinkedHashMap<>();
-            if (JkUtilsString.isBlank(dynamicFeatures)) {
+            if ((dynamicFeatures == null || dynamicFeatures.isBlank())) {
                 return result;
             }
             for (String dir : dynamicFeatures.split(",")) {
                 if (dir.isBlank()) {
                     continue;
                 }
-                JkRunbase featureRunbase = getRunbase().findRunbase(dir.trim());
+                JkRunbase featureRunbase = getRunbase().findRunbase(dir.trim()).orElse(null);
                 if (featureRunbase == null) {
                     throw new IllegalStateException("Dynamic feature module '" + dir.trim() + "' not found: run "
                             + "the build from the parent directory, whose _jeka.child-bases lists the app and its "
@@ -1060,7 +1058,7 @@ public class AndroidKBean extends KBean {
         public NativeBuild.Options nativeOptions() {
             return new NativeBuild.Options(sdk(), ndkVersion.trim(), cmakeVersion.trim(), abiList(), resolvedMinSdk(),
                     buildTypeOptions().debuggable,
-                    JkUtilsString.isBlank(cmakeArguments) ? List.of() : List.of(cmakeArguments.trim().split("\\s+")));
+                    (cmakeArguments == null || cmakeArguments.isBlank()) ? List.of() : List.of(cmakeArguments.trim().split("\\s+")));
         }
 
         @Override
@@ -1197,15 +1195,15 @@ public class AndroidKBean extends KBean {
     private Signing.SigningConfig signingConfig() {
         JkBuildTypeOptions options = buildTypeOptions();
         String prefix = "@android." + buildTypeName() + ".";
-        if (JkUtilsString.isBlank(options.keystore)) {
+        if ((options.keystore == null || options.keystore.isBlank())) {
             return buildType == BuildType.DEBUG ? Signing.SigningConfig.debug() : null;
         }
-        if (JkUtilsString.isBlank(options.storePassword) || JkUtilsString.isBlank(options.keyAlias)) {
+        if ((options.storePassword == null || options.storePassword.isBlank()) || (options.keyAlias == null || options.keyAlias.isBlank())) {
             throw new IllegalStateException(prefix + "keystore is set: set also " + prefix + "storePassword and "
                     + prefix + "keyAlias. Read the passwords from environment variables, as "
                     + prefix + "storePassword=${android.store.password} for ANDROID_STORE_PASSWORD.");
         }
-        String keyPassword = JkUtilsString.isBlank(options.keyPassword) ? options.storePassword : options.keyPassword;
+        String keyPassword = (options.keyPassword == null || options.keyPassword.isBlank()) ? options.storePassword : options.keyPassword;
         return new Signing.SigningConfig(getBaseDir().resolve(options.keystore.trim()), options.storePassword,
                 options.keyAlias.trim(), keyPassword);
     }
@@ -1263,7 +1261,7 @@ public class AndroidKBean extends KBean {
     }
 
     private String requiredNamespace() {
-        if (JkUtilsString.isBlank(namespace)) {
+        if ((namespace == null || namespace.isBlank())) {
             throw new IllegalStateException("No namespace set. Add '@android.namespace=<package>' to "
                     + "jeka.properties, e.g. '@android.namespace=com.example.myapp'.");
         }
@@ -1273,10 +1271,10 @@ public class AndroidKBean extends KBean {
     private String resolvedApplicationId() {
         String flavorId = variant().flavorValue(options -> options.applicationId);
         String base = flavorId != null ? flavorId.trim()
-                : JkUtilsString.isBlank(applicationId) ? requiredNamespace() : applicationId.trim();
+                : (applicationId == null || applicationId.isBlank()) ? requiredNamespace() : applicationId.trim();
         String suffix = buildTypeOptions().applicationIdSuffix;
         return base + variant().flavorSuffix(options -> options.applicationIdSuffix)
-                + (JkUtilsString.isBlank(suffix) ? "" : suffix.trim());
+                + ((suffix == null || suffix.isBlank()) ? "" : suffix.trim());
     }
 
     // The base app of a FEATURE module, compiled, as loaded in the multi-module build
@@ -1300,10 +1298,10 @@ public class AndroidKBean extends KBean {
     }
 
     private JkRunbase baseRunbase() {
-        if (JkUtilsString.isBlank(baseModule)) {
+        if ((baseModule == null || baseModule.isBlank())) {
             throw new IllegalStateException("A FEATURE module needs its base app: set '@android.baseModule=../app'.");
         }
-        JkRunbase result = getRunbase().findRunbase(baseModule.trim());
+        JkRunbase result = getRunbase().findRunbase(baseModule.trim()).orElse(null);
         if (result == null) {
             throw new IllegalStateException("Base module '" + baseModule.trim() + "' not found: run the build "
                     + "from the parent directory, whose _jeka.child-bases lists the app and its features.");
@@ -1321,12 +1319,12 @@ public class AndroidKBean extends KBean {
 
     // Runs after the other generators: the processed sources may use the R classes
     private void addKspGenerator(JkProject project) {
-        if (JkUtilsString.isBlank(kspProcessors)) {
+        if ((kspProcessors == null || kspProcessors.isBlank())) {
             return;
         }
         project.compilation.addSourceGenerator(Ksp.GENERATOR_NAME, (Path dir) -> new Ksp(project, tools(),
                 kspVersion.trim()).run(List.of(kspProcessors.trim().split("\\s+")),
-                JkUtilsString.isBlank(kspOptions) ? List.of() : List.of(kspOptions.trim().split("\\s+")), dir));
+                (kspOptions == null || kspOptions.isBlank()) ? List.of() : List.of(kspOptions.trim().split("\\s+")), dir));
     }
 
     private List<String> abiList() {
@@ -1356,7 +1354,7 @@ public class AndroidKBean extends KBean {
 
     // A module of the build, as '../lib', declared as a dependency of a flavor or of a build type
     private JkDependency moduleDependency(String path) {
-        JkRunbase runbase = getRunbase().findRunbase(path);
+        JkRunbase runbase = getRunbase().findRunbase(path).orElse(null);
         if (runbase == null) {
             throw new IllegalStateException("'" + path + "' is not a module of the build, nor Maven coordinates: "
                     + "the dependencies of a flavor or of a build type are Maven coordinates or the paths of modules, "
@@ -1400,7 +1398,7 @@ public class AndroidKBean extends KBean {
         String base;
         if (flavorName != null) {
             base = flavorName.trim();
-        } else if (!JkUtilsString.isBlank(versionName)) {
+        } else if (!(versionName == null || versionName.isBlank())) {
             base = versionName.trim();
         } else {
             JkVersion version = projectKBean.project.getVersion();
@@ -1408,11 +1406,11 @@ public class AndroidKBean extends KBean {
         }
         String suffix = buildTypeOptions().versionNameSuffix;
         return base + variant().flavorSuffix(options -> options.versionNameSuffix)
-                + (JkUtilsString.isBlank(suffix) ? "" : suffix.trim());
+                + ((suffix == null || suffix.isBlank()) ? "" : suffix.trim());
     }
 
     private JkAndroidSdk sdk() {
-        if (!JkUtilsString.isBlank(sdkHome)) {
+        if (!(sdkHome == null || sdkHome.isBlank())) {
             return JkAndroidSdk.ofLocal(getBaseDir().resolve(sdkHome.trim()));
         }
         return JkAndroidSdk.ofDownloaded(acceptLicense);

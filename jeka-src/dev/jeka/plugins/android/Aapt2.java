@@ -1,12 +1,11 @@
 package dev.jeka.plugins.android;
 
+import dev.jeka.core.api.system.JkOs;
 import dev.jeka.core.api.depmanagement.JkCoordinateFileProxy;
 import dev.jeka.core.api.depmanagement.JkRepoSet;
 import dev.jeka.core.api.file.JkPathFile;
 import dev.jeka.core.api.system.JkLocator;
 import dev.jeka.core.api.system.JkProcess;
-import dev.jeka.core.api.utils.JkUtilsPath;
-import dev.jeka.core.api.utils.JkUtilsSystem;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -49,10 +48,10 @@ final class Aapt2 {
     }
 
     static String osClassifier() {
-        if (JkUtilsSystem.IS_WINDOWS) {
+        if (JkOs.isWindows()) {
             return "windows";
         }
-        if (JkUtilsSystem.IS_MACOS) {
+        if (JkOs.isMacOs()) {
             return "osx";
         }
         return "linux";
@@ -63,7 +62,7 @@ final class Aapt2 {
     }
 
     Path cachedExecutable() {
-        String fileName = JkUtilsSystem.IS_WINDOWS ? "aapt2.exe" : "aapt2";
+        String fileName = JkOs.isWindows() ? "aapt2.exe" : "aapt2";
         return JkLocator.getCacheDir().resolve("android").resolve("aapt2").resolve(version).resolve(fileName);
     }
 
@@ -85,13 +84,13 @@ final class Aapt2 {
 
     private static void extract(Path jar, Path target) {
         String fileName = target.getFileName().toString();
-        JkUtilsPath.createDirectories(target.getParent());
+        AndroidFiles.createDirectories(target.getParent());
         try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(jar))) {
             for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
                 if (entry.getName().equals(fileName)) {
                     Path temp = Files.createTempFile(target.getParent(), fileName, ".tmp");
                     copy(zip, temp);
-                    if (!JkUtilsSystem.IS_WINDOWS) {
+                    if (!JkOs.isWindows()) {
                         JkPathFile.of(temp).setPosixExecPermissions(true, true, true);
                     }
                     Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -112,7 +111,7 @@ final class Aapt2 {
      * Compiles the resources of the specified directory into a zip of flat files.
      */
     void compileDir(Path resDir, Path outputZip) {
-        JkUtilsPath.createDirectories(outputZip.getParent());
+        AndroidFiles.createDirectories(outputZip.getParent());
         run(List.of("compile", "--dir", resDir.toString(), "-o", outputZip.toString()));
     }
 

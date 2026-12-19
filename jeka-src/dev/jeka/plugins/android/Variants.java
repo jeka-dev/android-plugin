@@ -1,6 +1,5 @@
 package dev.jeka.plugins.android;
 
-import dev.jeka.core.api.utils.JkUtilsString;
 
 import java.util.*;
 
@@ -71,7 +70,7 @@ final class Variants {
             List<String> result = new ArrayList<>();
             for (int i = flavorOptions.size() - 1; i >= 0; i--) {
                 String value = getter.apply(flavorOptions.get(i));
-                if (!JkUtilsString.isBlank(value)) {
+                if (!(value == null || value.isBlank())) {
                     result.add(value);
                 }
             }
@@ -85,7 +84,7 @@ final class Variants {
             StringBuilder sb = new StringBuilder();
             for (JkFlavorOptions options : flavorOptions) {
                 String value = getter.apply(options);
-                if (!JkUtilsString.isBlank(value)) {
+                if (!(value == null || value.isBlank())) {
                     sb.append(value.trim());
                 }
             }
@@ -100,7 +99,7 @@ final class Variants {
     static Variant select(Map<String, JkFlavorOptions> flavors, String dimensions, String selection,
                           String buildType) {
         if (flavors.isEmpty()) {
-            if (!JkUtilsString.isBlank(selection)) {
+            if (!(selection == null || selection.isBlank())) {
                 throw new IllegalStateException("@android.flavor=" + selection.trim() + " is set, but no flavor is "
                         + "declared: declare them as '@android.flavors.<name>.applicationIdSuffix=...'.");
             }
@@ -111,7 +110,7 @@ final class Variants {
         Map<String, List<String>> byDimension = new LinkedHashMap<>();
         dimensionList.forEach(dimension -> byDimension.put(dimension, new ArrayList<>()));
         flavors.forEach((name, options) -> {
-            String dimension = JkUtilsString.isBlank(options.dimension) ? null : options.dimension.trim();
+            String dimension = (options.dimension == null || options.dimension.isBlank()) ? null : options.dimension.trim();
             if (dimension == null) {
                 if (dimensionList.size() > 1) {
                     throw new IllegalStateException("Flavor '" + name + "' has no dimension: set "
@@ -127,7 +126,7 @@ final class Variants {
             names.add(name);
         });
         Set<String> selected = new LinkedHashSet<>();
-        if (!JkUtilsString.isBlank(selection)) {
+        if (!(selection == null || selection.isBlank())) {
             for (String name : selection.split(",")) {
                 if (!name.isBlank()) {
                     selected.add(name.trim());
@@ -166,7 +165,7 @@ final class Variants {
             List<String> dimensionList = dimensions(dimensions);
             for (String dimension : dimensionList) {
                 List<String> names = flavors.entrySet().stream()
-                        .filter(e -> dimension.equals(JkUtilsString.isBlank(e.getValue().dimension)
+                        .filter(e -> dimension.equals((e.getValue().dimension == null || e.getValue().dimension.isBlank())
                                 ? dimensionList.get(0) : e.getValue().dimension.trim()))
                         .map(Map.Entry::getKey)
                         .toList();
@@ -191,7 +190,7 @@ final class Variants {
     }
 
     private static List<String> dimensions(String dimensions) {
-        if (JkUtilsString.isBlank(dimensions)) {
+        if ((dimensions == null || dimensions.isBlank())) {
             return List.of(DEFAULT_DIMENSION);
         }
         return Arrays.stream(dimensions.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();

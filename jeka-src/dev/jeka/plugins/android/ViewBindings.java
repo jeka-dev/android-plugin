@@ -1,6 +1,5 @@
 package dev.jeka.plugins.android;
 
-import dev.jeka.core.api.utils.JkUtilsPath;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
@@ -307,7 +306,7 @@ final class ViewBindings {
     private static void write(Layout layout, String namespace, Path sourceDir) {
         Path file = sourceDir.resolve(namespace.replace('.', '/')).resolve("databinding")
                 .resolve(bindingClassName(layout.name()) + ".java");
-        JkUtilsPath.createDirectories(file.getParent());
+        AndroidFiles.createDirectories(file.getParent());
         try {
             Files.writeString(file, source(layout, namespace));
         } catch (IOException e) {

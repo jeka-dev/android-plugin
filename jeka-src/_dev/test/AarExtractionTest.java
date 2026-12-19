@@ -20,7 +20,7 @@ class AarExtractionTest {
     void deleteOutdatedExtractions_keepsTheCurrentOne_andThoseOfOtherAars() throws Exception {
         String baseName = "com.example.jeka-test-" + System.nanoTime();
         Path aar = Files.writeString(tempDir.resolve(baseName + ".aar"), "aar content");
-        String sha1 = JkPathFile.of(aar).getChecksum("SHA-1").substring(0, 12);
+        String sha1 = JkPathFile.of(aar).checksum("SHA-1").substring(0, 12);
         Path cacheDir = (Path) Internals.invokeStatic("AarArchive", "cacheDir");
         Path current = Files.createDirectories(cacheDir.resolve(baseName + "-" + sha1));
         Path outdated = Files.createDirectories(cacheDir.resolve(baseName + "-0123456789ab"));

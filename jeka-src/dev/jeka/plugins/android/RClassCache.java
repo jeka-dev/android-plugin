@@ -1,6 +1,5 @@
 package dev.jeka.plugins.android;
 
-import dev.jeka.core.api.utils.JkUtilsPath;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -103,7 +102,7 @@ final class RClassCache {
     // Through a temporary file, moved atomically: other builds may read or write the same entry at the same time
     private static void write(Path file, Map<String, byte[]> classFiles) {
         try {
-            JkUtilsPath.createDirectories(file.getParent());
+            AndroidFiles.createDirectories(file.getParent());
             Path temp = Files.createTempFile(file.getParent(), "r-classes-", ".tmp");
             try (ZipOutputStream zip = Zips.open(temp, true)) {
                 for (Map.Entry<String, byte[]> entry : classFiles.entrySet()) {
@@ -113,7 +112,7 @@ final class RClassCache {
             try {
                 Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e) {
-                JkUtilsPath.deleteQuietly(temp, false);
+                AndroidFiles.deleteQuietly(temp, false);
                 if (!Files.isRegularFile(file)) {
                     throw e;
                 }

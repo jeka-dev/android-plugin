@@ -3,7 +3,6 @@ package dev.jeka.plugins.android;
 import dev.jeka.core.api.system.JkLog;
 import dev.jeka.core.api.system.JkProcResult;
 import dev.jeka.core.api.system.JkProcess;
-import dev.jeka.core.api.utils.JkUtilsString;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -62,7 +61,7 @@ final class Adb {
     String selectDevice(String requested) {
         List<Device> devices = devices();
         List<Device> online = devices.stream().filter(Device::isOnline).toList();
-        if (!JkUtilsString.isBlank(requested)) {
+        if (!(requested == null || requested.isBlank())) {
             String serial = requested.trim();
             Device device = devices.stream().filter(d -> d.serial.equals(serial)).findFirst()
                     .orElseThrow(() -> new IllegalStateException("Device '" + serial + "' not found. "
