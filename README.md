@@ -451,7 +451,7 @@ dex files; it is signed with jarsigner.
 From this repository, build the plugin first with `./jeka jekasrc: pack`, then:
 
 - [samples/library](samples/library): a small library using AppCompat.
-  `cd samples/library && ../../jeka -D@android.acceptLicense=true project: pack`
+  `cd samples/library && jeka -D@android.acceptLicense=true project: pack`
 - [samples/app](samples/app): an app with an AppCompat activity, resources, assets, View Binding, `BuildConfig`,
   core library desugaring and a minified release build.
 - [samples/flavors](samples/flavors): an app with `free` and `paid` flavors, each with its code, resources and
@@ -462,4 +462,4 @@ From this repository, build the plugin first with `./jeka jekasrc: pack`, then:
 - [samples/room](samples/room): an app in Kotlin with a Room database, processed by KSP.
 - [samples/compose](samples/compose): an app in Kotlin with Jetpack Compose and Material 3. It needs the Kotlin
   plugin of the same JeKa version.
-  `cd samples/app && ../../jeka -D@android.acceptLicense=true project: pack android: run`
+  `cd samples/app && jeka -D@android.acceptLicense=true project: pack android: run`
