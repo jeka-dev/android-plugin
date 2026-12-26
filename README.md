@@ -61,6 +61,10 @@ jeka.classpath=dev.jeka:android-plugin:<version>
 @android.acceptLicense=true
 ```
 
+`@android=on` [initializes the
+plugin](https://jeka-dev.github.io/jeka/concepts/kbean-lifecycle/#which-kbeans-are-initialized) automatically, on every
+run of `jeka`: the project compiles against the Android SDK, and `jeka project: pack` creates the AAR or the APK.
+
 `jeka.project.deps`:
 
 ```ini
