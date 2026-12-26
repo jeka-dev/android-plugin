@@ -1,3 +1,5 @@
+<img src="https://raw.githubusercontent.com/jeka-dev/jeka/master/docs/images/plugins/android.png" alt="Android + JeKa" width="360">
+
 ![Build Status](https://github.com/jeka-dev/android-plugin/actions/workflows/main.yml/badge.svg)
 
 # Android plugin for JeKa
