@@ -39,6 +39,20 @@ and outputs written to known paths. The roadmap is in [#1](https://github.com/je
 - Fast rebuilds: each dependency is dexed once and cached; resources and the APK are rebuilt only when their inputs
   change.
 
+## Initialization
+
+**Required.** The plugin has no effect on the build until it is initialized. Having it in `jeka.classpath`, or setting its
+properties, is not enough. Either:
+
+- add `@android=on` to *jeka.properties*, to [initialize it](https://jeka-dev.github.io/jeka/concepts/kbean-lifecycle/#which-kbeans-are-initialized) on every run of `jeka`;
+- or name it on the command line, to initialize it for that run only: `jeka project: pack android:`.
+
+| Command | Without initialization | With initialization |
+|---|---|---|
+| `jeka project: compile` | Compiles without the Android SDK: Android classes are not found. | Compiles against the Android SDK, with the classes generated from the resources. |
+| `jeka project: pack` | Creates a plain jar. | Creates the AAR of a library, or the APK of an app (`@android.type=APP`). |
+| `jeka android: bundle`, `install`, `run`... | Work: naming `android` initializes it. | Same. |
+
 ## Applications
 
 `jeka.properties`:
@@ -61,9 +75,7 @@ jeka.classpath=dev.jeka:android-plugin:<version>
 @android.acceptLicense=true
 ```
 
-`@android=on` [initializes the
-plugin](https://jeka-dev.github.io/jeka/concepts/kbean-lifecycle/#which-kbeans-are-initialized) automatically, on every
-run of `jeka`: the project compiles against the Android SDK, and `jeka project: pack` creates the AAR or the APK.
+`@android=on` is required: see [Initialization](#initialization).
 
 `jeka.project.deps`:
 
