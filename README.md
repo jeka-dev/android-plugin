@@ -2,7 +2,7 @@
 
 ![Build Status](https://github.com/jeka-dev/android-plugin/actions/workflows/main.yml/badge.svg)
 
-# Android plugin for JeKa
+# Android Plugin for JeKa
 
 Builds Android libraries (AAR) and applications (APK, AAB) with [JeKa](https://jeka.dev), and drives devices and
 emulators, without Android Studio and without installing the Android SDK.
@@ -359,7 +359,7 @@ jeka.classpath=dev.jeka:android-plugin:<version> & dev.jeka:kotlin-plugin
 
 Kotlin sources can use the `R` classes from JeKa 0.11.80.
 
-## Options
+## Properties
 
 | Property | Default | Description |
 |---|---|---|
@@ -464,7 +464,7 @@ dex files; it is signed with jarsigner.
 - `android.jar` is on the classpath rather than the boot classpath: Java APIs missing from Android are not reported at
   compile time.
 
-## Samples
+## Examples
 
 From this repository, build the plugin first with `./jeka jekasrc: pack`, then:
 
