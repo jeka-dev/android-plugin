@@ -19,6 +19,15 @@ and outputs written to known paths. The roadmap is in [#1](https://github.com/je
 > `<type>aar</type>` are not found or found in two versions, the code of Kotlin Multiplatform dependencies is
 > missing, the AAR can't be published, and the dependencies of each module are resolved again at each build.
 
+## Quick start
+
+```shell
+jeka -cp=dev.jeka:android-plugin:<version> android: guide
+```
+
+prints [one page](jeka-src/dev/jeka/plugins/android/guide.md) with all you need to create, build, run and test an app. It is
+in the plugin, so it matches its version. Give this command to your AI agent: it won't have to read the rest of this README.
+
 ## Features
 
 - Compiles Java and Kotlin sources against the `android.jar` of the chosen Android SDK platform.
