@@ -33,6 +33,7 @@ and outputs written to known paths. The roadmap is in [#1](https://github.com/je
   of the app, of its AARs and of its jars), resource shrinking, signing key, application id and version name
   suffixes. `BuildConfig` class and generated resources (`resValue`).
 - **Devices**: lists them, installs, starts, stops and uninstalls the app, prints its logs, takes screenshots.
+- **Testers**: sends the APK to their phones with Firebase App Distribution, without the Firebase CLI.
 - Downloads what it needs on first use, and caches it in the JeKa cache: the SDK platform and the platform tools
   (adb) from Google's SDK repository (checksum verified); aapt2, D8, the manifest merger, apksig and bundletool from
   Google's Maven repository.
@@ -83,6 +84,7 @@ jeka android: devices               # lists the devices and emulators: serial, s
 jeka project: pack android: run     # builds, installs and starts the app
 jeka android: install               # installs the APK
 jeka android: logcat                # prints the last log lines of the app
+jeka project: pack android: distribute   # sends the APK to testers' phones with Firebase App Distribution
 jeka android: screenshot            # saves a screenshot in jeka-output/android/screenshots/ and prints its path
 jeka android: preview               # renders the Compose previews on the device, as PNGs and an HTML page
 jeka android: connectedTest         # runs the instrumented tests of src/androidTest/java on the device
@@ -123,6 +125,42 @@ warning. R8 writes the mapping file to `jeka-output/android/mapping.txt`.
 
 Each build type has its options, as `@android.debug.applicationIdSuffix=.debug` to install both side by side:
 `jeka android: --doc` lists them.
+
+### Send the app to a phone: Firebase App Distribution
+
+`jeka project: pack android: distribute` uploads the APK of the selected variant to
+[Firebase App Distribution](https://firebase.google.com/docs/app-distribution), gives it to testers, and prints the link to
+install it. Testers are notified. Firebase lists this product as no-cost.
+
+```properties
+@android.distribution.appId=1:1234567890:android:0a1b2c3d4e5f67890
+@android.distribution.testers=me@example.com
+```
+
+```shell
+export GOOGLE_APPLICATION_CREDENTIALS=$HOME/keys/firebase-key.json
+jeka project: pack android: distribute distribution.releaseNotes="New home screen"
+```
+
+Once, in Firebase:
+
+1. In the [Firebase console](https://console.firebase.google.com), create a project, add an Android app to it with the
+   application id of the variant (with its suffix, as `com.example.hello.debug`), and open *App Distribution* for this app.
+   The file `google-services.json` is not needed. The app id is in the settings of the project.
+2. In the [service accounts](https://console.cloud.google.com/iam-admin/serviceaccounts) of the same project, create one with
+   the role *Firebase App Distribution Admin*, and a JSON key. This file gives access to App Distribution: keep it out of Git.
+   On a CI server, write it from a secret. `@android.distribution.credentialsFile` sets its path instead of the environment
+   variable.
+
+Once, on the phone: accept the invitation received by email, with the Google account that was invited, and allow the
+installation of apps from this source when Android asks for it.
+
+- Each build must be signed with the same key, or Android refuses to replace the installed one. The debug key is generated on
+  each machine: use a keystore of your own (`@android.debug.keystore`) to distribute from several machines or from CI.
+- Uploading the same APK again keeps its release, and gives it to the new testers.
+- `@android.distribution.groups` gives the release to groups of testers, created in the console.
+- Firebase deletes a release 150 days after its upload.
+- Only APKs are sent, not bundles (AAB).
 
 ### Jetpack Compose
 
@@ -387,6 +425,7 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.versionName` | the project version | Version name of an app. |
 | `@android.acceptLicense` | `false` | Accepts the Android SDK license, to download the SDK platform and adb. |
 | `@android.sdkHome` | | Local Android SDK to use instead of downloading from the SDK repository. |
+| `@android.distribution.*` | | Options of `android: distribute`: `appId`, `credentialsFile`, `testers`, `groups`, `releaseNotes`. |
 | `@android.device` | the only one connected | Serial of the device used by the device commands. |
 | `@android.logcatLines` | `200` | Number of lines printed by `android: logcat`. |
 | `@android.aapt2Version` | `9.5.3-16666295` | Version of `com.android.tools.build:aapt2`. |
