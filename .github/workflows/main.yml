@@ -38,6 +38,8 @@ jobs:
         (cd samples/app && $JEKA $SDK -D@android.buildType=RELEASE project: pack android: bundle)
         (cd samples/flavors && $JEKA $SDK android: variants project: pack)
         (cd samples/flavors && $JEKA $SDK -D@android.flavor=paid -D@android.buildType=RELEASE project: pack)
+        (cd samples/flavors && $JEKA $SDK android: buildVariants && ls jeka-output/variants/freeDebug/*.apk jeka-output/variants/paidDebug/*.apk)
+        (cd samples/flavors && $JEKA $SDK android: buildVariants buildType=RELEASE -D@android.flavor=paid && ls jeka-output/variants/paidRelease/*.apk && test ! -e jeka-output/variants/freeRelease)
         (cd samples/modules && $JEKA $SDK project: pack)
         (cd samples/dynamic && $JEKA $SDK project: pack android: bundle)
         # The NDK and CMake installed on the runner

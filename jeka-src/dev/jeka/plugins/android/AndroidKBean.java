@@ -10,6 +10,7 @@ import dev.jeka.core.api.java.JkJavaVersion;
 import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.project.JkProjectPackaging;
 import dev.jeka.core.api.system.JkInfo;
+import dev.jeka.core.api.system.JkLocator;
 import dev.jeka.core.api.system.JkLog;
 import dev.jeka.core.tool.JkDoc;
 import dev.jeka.core.tool.JkInject;
@@ -109,6 +110,10 @@ public class AndroidKBean extends KBean {
 
     @JkDoc("Selected flavors, comma-separated, one per dimension. Default: the first flavor of each dimension.")
     public String flavor;
+
+    @JkDoc("Output directory of this build, relative to the base directory, instead of jeka-output: to keep the builds of " +
+            "several variants apart, as 'android: buildVariants' does.")
+    public String outputDir;
 
     @JkDoc("Options of the DEBUG build type.")
     public final JkBuildTypeOptions debug = JkBuildTypeOptions.ofDebug();
@@ -342,6 +347,9 @@ public class AndroidKBean extends KBean {
     @JkPostInit(required = true)
     private void postInit(ProjectKBean projectKBean) {
         JkProject project = projectKBean.project;
+        if (!(outputDir == null || outputDir.isBlank())) {
+            project.setOutputDir(outputDir.trim());
+        }
         project.dependencyResolver.addRepos(JkRepo.of(GOOGLE_MAVEN_URL));
 
         // Classpaths use the jars of AAR dependencies
@@ -527,6 +535,45 @@ public class AndroidKBean extends KBean {
         }
     }
 
+    @JkDoc("Tests and packs every flavor, for the build type (see buildType), in one command: runs 'project: test pack' for " +
+            "each, two or more at the same time, with an output directory of its own, jeka-output/variants/<variant>, and " +
+            "prints the paths of the APKs. @android.flavor restricts it to the variants having this flavor.")
+    public void buildVariants() {
+        if (type == Type.FEATURE) {
+            System.out.println("The feature " + getBaseDir().getFileName() + " is built with its base app, "
+                    + baseModule + ".");
+            return;
+        }
+        variant();  // fails if the flavors or their selection are wrong
+        List<VariantBuilds.Build> builds = new ArrayList<>();
+        Map<String, Path> outputs = new LinkedHashMap<>();
+        String fileName = projectKBean.project.artifactLocator.getArtifactPath("", type == Type.APP ? "apk" : "aar")
+                .getFileName().toString();
+        for (List<String> combination : Variants.combinations(flavorMap(), flavorDimensions, flavor)) {
+            String name = new Variants.Variant(combination, List.of(), buildTypeName()).name();
+            String dir = JkLocator.OUTPUT_PATH + "/variants/" + name;
+            List<String> args = new ArrayList<>(List.of("project:", "test", "pack"));
+            args.addAll(VariantBuilds.userOptions(System.getProperties()));
+            args.add("-D@android.buildType=" + buildType);
+            args.add("-D@android.acceptLicense=" + acceptLicense);
+            args.add("-D@android.outputDir=" + dir);
+            if (!combination.isEmpty()) {
+                args.add("-D@android.flavor=" + String.join(",", combination));
+            }
+            if (JkLog.isVerbose()) {
+                args.add("--verbose");
+            }
+            builds.add(new VariantBuilds.Build(name, dir, args));
+            outputs.put(name, getBaseDir().resolve(dir).resolve(fileName));
+        }
+        // The modules it depends on have a single output directory
+        boolean alone = getRunbase().getInjectedRunbases().isEmpty();
+        int parallel = alone ? Math.max(2, Runtime.getRuntime().availableProcessors() / 2) : 1;
+        VariantBuilds.run(getBaseDir().toAbsolutePath().normalize(), builds, parallel);
+        System.out.println("--- Built");
+        outputs.forEach(AndroidKBean::print);
+    }
+
     @JkDoc("Builds the Android App Bundle (AAB) of the app, signed with the key of the build type, and prints its path.")
     public void bundle() {
         if (type == Type.FEATURE) {
@@ -689,7 +736,7 @@ public class AndroidKBean extends KBean {
     }
 
     @JkDoc("Starts a headless emulator, downloading the emulator and the system image on first use (see " +
-            "emulatorApi and emulatorImage), waits until it has booted, and prints its serial. It keeps running " +
+            "emulatorApi and emulatorImage), waits until it has booted and has a network, and prints its serial. It keeps running " +
             "after JeKa exits: stop it with 'android: emulatorStop'.")
     public void emulator() {
         JkAndroidSdk sdk = sdk();
@@ -1045,6 +1092,10 @@ public class AndroidKBean extends KBean {
         return appBuild(projectKBean.project);
     }
 
+    private static void print(String label, Path path) {
+        print(label, path.toString());
+    }
+
     private static void print(String label, String value) {
         System.out.println(String.format("%-19s: %s", label, value));
     }
@@ -1275,10 +1326,14 @@ public class AndroidKBean extends KBean {
         if ((options.keystore == null || options.keystore.isBlank())) {
             return buildType == BuildType.DEBUG ? Signing.SigningConfig.debug() : null;
         }
-        if ((options.storePassword == null || options.storePassword.isBlank()) || (options.keyAlias == null || options.keyAlias.isBlank())) {
-            throw new IllegalStateException(prefix + "keystore is set: set also " + prefix + "storePassword and "
-                    + prefix + "keyAlias. Read the passwords from environment variables, as "
-                    + prefix + "storePassword=${android.store.password} for ANDROID_STORE_PASSWORD.");
+        if (options.keyAlias == null || options.keyAlias.isBlank()) {
+            throw new IllegalStateException(prefix + "keystore is set: set also " + prefix + "keyAlias.");
+        }
+        if (options.storePassword == null || options.storePassword.isBlank()) {
+            throw new IllegalStateException("No password for the keystore " + options.keystore.trim() + ": "
+                    + prefix + "storePassword is " + (options.storePassword == null ? "not set" : "empty")
+                    + ". If it refers to an environment variable, as '" + prefix + "storePassword=${android.store.password:}' "
+                    + "for ANDROID_STORE_PASSWORD, set this variable.");
         }
         String keyPassword = (options.keyPassword == null || options.keyPassword.isBlank()) ? options.storePassword : options.keyPassword;
         return new Signing.SigningConfig(getBaseDir().resolve(options.keystore.trim()), options.storePassword,

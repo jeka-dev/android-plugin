@@ -21,6 +21,8 @@ final class Emulators {
 
     private static final int LAST_PORT = 5682;
 
+    private static final int NETWORK_TIMEOUT_SECONDS = 40;
+
     private final JkAndroidSdk sdk;
 
     private final Adb adb;
@@ -116,6 +118,9 @@ final class Emulators {
                         + tail(log));
             }
             if (adb.isBooted(serial)) {
+                // "System UI isn't responding" would cover the app, with nobody to close it
+                adb.tryShell(serial, "settings", "put", "global", "hide_error_dialogs", "1");
+                connect(serial);
                 return serial;
             }
             sleep(2000);
@@ -123,6 +128,28 @@ final class Emulators {
         process.destroy();
         throw new IllegalStateException("The emulator did not boot within " + bootTimeoutSeconds + " seconds:\n"
                 + tail(log));
+    }
+
+    /**
+     * Waits until the emulator has a network. Its virtual device is kept from a run to the next, and Android doesn't join
+     * again by itself a Wi-Fi network which had no internet access, as behind a firewall or offline: the app then can't
+     * reach the servers of the host (10.0.2.2) either.
+     */
+    private void connect(String serial) {
+        long start = System.currentTimeMillis();
+        int asked = 0;
+        while (adb.tryShell(serial, "ip", "route").isBlank()) {
+            long seconds = (System.currentTimeMillis() - start) / 1000;
+            if (seconds > NETWORK_TIMEOUT_SECONDS) {
+                JkLog.info("WARN: The emulator has no network. Try: adb shell cmd wifi connect-network AndroidWifi open");
+                return;
+            }
+            if (seconds >= 2 + 10L * asked) {
+                asked++;
+                adb.tryShell(serial, "cmd", "wifi", "connect-network", "AndroidWifi", "open");
+            }
+            sleep(1000);
+        }
     }
 
     private int freePort() {

@@ -61,6 +61,26 @@ class VariantsTest {
                 Internals.invokeStatic("Variants", "all", flavors, "tier,env", List.of("debug", "release")));
     }
 
+    @Test
+    void combinations_keepsThoseWithTheSelectedFlavors() throws Exception {
+        Map<String, JkFlavorOptions> flavors = new LinkedHashMap<>();
+        flavors.put("free", flavor("tier", null));
+        flavors.put("paid", flavor("tier", null));
+        flavors.put("prod", flavor("env", null));
+        flavors.put("staging", flavor("env", null));
+        assertEquals(4, ((List<?>) Internals.invokeStatic("Variants", "combinations", flavors, "tier,env", null)).size());
+        assertEquals(List.of(List.of("free", "staging"), List.of("paid", "staging")),
+                Internals.invokeStatic("Variants", "combinations", flavors, "tier,env", " staging "));
+        assertEquals(List.of(List.of()), Internals.invokeStatic("Variants", "combinations", Map.of(), null, null));
+    }
+
+    @Test
+    void userOptions_areThoseOfTheCommandLine() throws Exception {
+        assertEquals(List.of("-D@android.sdkHome=/opt/sdk", "-Dmy.prop="), Internals.invokeStatic("VariantBuilds",
+                "userOptions", Map.of("@android.sdkHome", "/opt/sdk", "my.prop", "", "java.version", "21",
+                        "jeka.current.basedir", "/a", "user.home", "/root")));
+    }
+
     private static Object select(Map<String, JkFlavorOptions> flavors, String dimensions, String selection,
                                  String buildType) throws Exception {
         return Internals.invokeStatic("Variants", "select", flavors, dimensions, selection, buildType);
