@@ -419,7 +419,7 @@ final class AndroidAppBuild {
     void writeTestConfig(Path testClassDir) {
         // Without tests, this file would make the test runner look for tests in the test classes
         if (!Files.isRegularFile(linkedResources())
-                || !project.test.compilation.layout.resolveSources().containFiles()) {
+                || !AndroidLibraryBuild.hasUnitTests(project)) {
             return;
         }
         Path mergedAssets = workDir().resolve("merged-assets");
