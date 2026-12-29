@@ -111,7 +111,7 @@ jeka android: preview               # renders the Compose previews on the device
 jeka android: connectedTest         # runs the instrumented tests of src/androidTest/java on the device
 jeka android: lint                  # runs Android Lint
 jeka android: uiDump                # saves the views on screen as XML, prints them with the point to tap
-jeka android: input tap=540,1200    # taps, swipes (swipe=x1,y1,x2,y2), types (text=...), presses keys (key=BACK)
+jeka android: input input.tap=540,1200   # taps; also input.swipe=x1,y1,x2,y2, input.text=..., input.key=BACK
 jeka android: stop                  # stops the app
 jeka android: emulatorStop          # stops the emulator
 jeka android: uninstall             # uninstalls the app
@@ -122,7 +122,7 @@ With several devices connected, pass the serial of one: `-D@android.device=emula
 `android: emulator` downloads the emulator and a system image matching the machine (arm64-v8a on Apple Silicon,
 even when the JVM runs under Rosetta; x86_64 otherwise), creates the virtual device in
 `~/.jeka/cache/android/avd`, apart from those of Android Studio, and waits until it has booted. Choose the image with
-`@android.emulatorApi` (default 36) and `@android.emulatorImage` (`default`, `google_apis`, `google_apis_playstore`).
+`@android.emulator.api` (default 36) and `@android.emulator.image` (`default`, `google_apis`, `google_apis_playstore`).
 
 The debug build is signed with the debug key of the Android SDK tools (`~/.android/debug.keystore`) if it exists, so
 that the app can replace one built by Android Studio; otherwise with a debug key generated in the JeKa cache.
@@ -211,7 +211,7 @@ lists the libraries needing more than `@android.compileSdk`, read from their AAR
 `jeka project: pack android: preview` renders each top-level `@Preview` function of `src/main/kotlin` on the device
 (or emulator), with the `PreviewActivity` of `androidx.compose.ui:ui-tooling`, which must be a dependency of the
 debug build. It saves a PNG per preview and an `index.html` in `jeka-output/android/previews/`, and prints their
-paths. `@android.previewFilter=Home` renders only the previews whose name contains `Home`. Previews are rendered at
+paths. `@android.preview.filter=Home` renders only the previews whose name contains `Home`. Previews are rendered at
 the size of the device: `widthDp`, `heightDp` and `showBackground` are ignored, and previews declared in classes are
 not found. Rendering on the JVM, without device, is not supported yet.
 
@@ -232,8 +232,8 @@ once with L8 and added to the APK. In minified builds, L8 shrinks it to the clas
   View Binding), with the `R` classes on their classpath, as Room:
 
   ```properties
-  @android.kspProcessors=androidx.room:room-compiler:2.8.5
-  @android.kspOptions=room.generateKotlin=true
+  @android.ksp.processors=androidx.room:room-compiler:2.8.5
+  @android.ksp.options=room.generateKotlin=true
   ```
 
 ### Legacy multidex
@@ -287,24 +287,26 @@ elements of a flavor manifest replace those of the same tag and `android:name`.
   of the library, and those of their AAR dependencies, as `includeAndroidResources` in Gradle. In a library, the
   unit tests get `R` classes with the ids of these resources.
 - **Instrumented tests** (`src/androidTest/java`) run on the device with `jeka project: pack android: connectedTest`:
-  the plugin builds the test APK, with `@android.androidTestDependencies` (default `androidx.test:runner` and
+  the plugin builds the test APK, with `@android.androidTest.dependencies` (default `androidx.test:runner` and
   `androidx.test.ext:junit`) pinned to the versions of the app, and the resources and assets of `src/androidTest`,
   runs AndroidJUnitRunner, prints a line per test (`PASSED`, `FAILED` with its stack, `IGNORED`) and a summary, and
-  fails if a test fails. `testClass` selects a class or a method; `testAnimationsDisabled=true` turns the animations
+  fails if a test fails. `androidTest.className` selects a class or a method; `androidTest.animationsDisabled=true` turns
+  the animations
   off, as Espresso needs.
 - **Visual regression**: `android: previewRecord` saves the Compose previews as reference images in
   `src/test/previews`; `android: previewCheck` renders them again and compares them (`SAME`, `DIFFERENT` with the share
   of pixels and a diff image, `NEW`). The status bar is frozen (demo mode) so that captures are reproducible.
 - **Android Lint**: `android: lint` checks the sources, resources and manifests of the variant, prints the text
-  report, writes an HTML one in `jeka-output/android/lint`, and fails on errors (`lintFailOnError`,
-  `lintWarningsAsErrors`). `lintDisable` lists checks to disable, and `lintConfig` points to a `lint.xml`.
+  report, writes an HTML one in `jeka-output/android/lint`, and fails on errors (`lint.failOnError`,
+  `lint.warningsAsErrors`). `lint.disable` lists checks to disable, and `lint.config` points to a `lint.xml`.
 
 ### Native code, splits, modules and dynamic features
 
 - **Native code**: put a `CMakeLists.txt` in `src/main/cpp` (or an `Android.mk` in `src/main/jni` for ndk-build). The
-  NDK (`@android.ndkVersion`) and CMake (`@android.cmakeVersion`) are downloaded on first use; the code is built for
-  `@android.abis` (all four by default) with `minSdk` as platform, stripped in release builds, and packaged in
-  `lib/<abi>/` of the APK, or `jni/<abi>/` of the AAR. `@android.cmakeArguments` adds CMake arguments.
+  NDK (`@android.nativeCode.ndkVersion`) and CMake (`@android.nativeCode.cmakeVersion`) are downloaded on first use; the
+  code is built for
+  `@android.nativeCode.abis` (all four by default) with `minSdk` as platform, stripped in release builds, and packaged in
+  `lib/<abi>/` of the APK, or `jni/<abi>/` of the AAR. `@android.nativeCode.cmakeArguments` adds CMake arguments.
 - **Splits**: `@android.abiSplits=true` also creates an APK per ABI (`<module>-arm64-v8a.apk`),
   `@android.densitySplits=true` an APK per density (`<module>-xxhdpi.apk`), next to the universal one. Give them
   distinct version codes before publishing them.
@@ -431,16 +433,16 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.transitiveRClass` | `false` | The `R` class of a library also declares the resources of its dependencies, as `android.nonTransitiveRClass=false` in Gradle. |
 | `@android.viewBinding` | `false` | Generates the View Binding classes. |
 | `@android.coreLibraryDesugaring` | `false` | Desugars the Java library APIs (java.time...) for older Android versions. |
-| `@android.tap`, `swipe`, `text`, `key` | | What `android: input` sends. |
-| `@android.previewFilter` | | Renders only the previews whose function name contains this text. |
-| `@android.abis` | the four ABIs | ABIs of the native code. |
-| `@android.ndkVersion`, `@android.cmakeVersion` | `30.0.16248370`, `3.31.0` | Versions of the NDK and of CMake. |
+| `@android.input.tap`, `input.swipe`, `input.text`, `input.key` | | What `android: input` sends. |
+| `@android.preview.filter` | | Renders only the previews whose function name contains this text. |
+| `@android.nativeCode.abis` | the four ABIs | ABIs of the native code. |
+| `@android.nativeCode.ndkVersion`, `@android.nativeCode.cmakeVersion` | `30.0.16248370`, `3.31.0` | Versions of the NDK and of CMake. |
 | `@android.abiSplits`, `@android.densitySplits` | `false` | Creates an APK per ABI, per density. |
 | `@android.baseModule` | | Base app of a `FEATURE` module. |
 | `@android.dynamicFeatures` | | Dynamic feature modules of an app. |
-| `@android.kspProcessors`, `kspOptions` | | KSP processors (Maven coordinates) and their options. |
-| `@android.emulatorApi` | `36` | API level of the system image of `android: emulator`. |
-| `@android.emulatorImage` | `default` | Kind of system image: `default` (AOSP), `google_apis`, `google_apis_playstore`. |
+| `@android.ksp.processors`, `ksp.options` | | KSP processors (Maven coordinates) and their options. |
+| `@android.emulator.api` | `36` | API level of the system image of `android: emulator`. |
+| `@android.emulator.image` | `default` | Kind of system image: `default` (AOSP), `google_apis`, `google_apis_playstore`. |
 | `@android.namespace` | | Package of the `R` class, and of the classes named relatively in the manifest. Required. |
 | `@android.applicationId` | the namespace | Application id of an app. |
 | `@android.compileSdk` | `36` | Version of the SDK platform to compile against, e.g. `36`, `36.1` or `37` (found as `android-37.0`). |
@@ -448,8 +450,8 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.targetSdk` | API level of `compileSdk` | API level an app targets. |
 | `@android.resourceConfigurations` | all | Languages and densities an app keeps, as `en,fr,pt-rBR` (`resourceConfigurations` in Gradle). |
 | `@android.packagingExcludes` | none | Files left out of the APK besides the default ones, as globs: `META-INF/README.md,**/*.txt` (`packaging.resources.excludes` in Gradle). |
-| `@android.lintDisable`, `lintConfig` | | Lint checks to disable, and a `lint.xml` configuration. |
-| `@android.testAnimationsDisabled` | `false` | Animations off during the instrumented tests. |
+| `@android.lint.disable`, `lint.config` | | Lint checks to disable, and a `lint.xml` configuration. |
+| `@android.androidTest.animationsDisabled` | `false` | Animations off during the instrumented tests. |
 | `@android.versionCode` | `1` | Version code of an app. |
 | `@android.versionName` | the project version | Version name of an app. |
 | `@android.acceptLicense` | `false` | Accepts the Android SDK license, to download the SDK platform and adb. |
@@ -457,11 +459,11 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.distribution.*` | | Options of `android: distribute`: `appId`, `credentialsFile`, `testers`, `groups`, `releaseNotes`. |
 | `@android.device` | the only one connected | Serial of the device used by the device commands. |
 | `@android.logcatLines` | `200` | Number of lines printed by `android: logcat`. |
-| `@android.aapt2Version` | `9.5.3-16666295` | Version of `com.android.tools.build:aapt2`. |
-| `@android.r8Version` | `9.5.36` | Version of `com.android.tools:r8` (D8). |
-| `@android.manifestMergerVersion` | `32.5.3` | Version of `com.android.tools.build:manifest-merger`. |
-| `@android.apksigVersion` | `9.5.3` | Version of `com.android.tools.build:apksig`. |
-| `@android.bundletoolVersion` | `1.18.3` | Version of `com.android.tools.build:bundletool`. |
+| `@android.toolVersions.aapt2` | `9.5.3-16666295` | Version of `com.android.tools.build:aapt2`. |
+| `@android.toolVersions.r8` | `9.5.36` | Version of `com.android.tools:r8` (D8). |
+| `@android.toolVersions.manifestMerger` | `32.5.3` | Version of `com.android.tools.build:manifest-merger`. |
+| `@android.toolVersions.apksig` | `9.5.3` | Version of `com.android.tools.build:apksig`. |
+| `@android.toolVersions.bundletool` | `1.18.3` | Version of `com.android.tools.build:bundletool`. |
 
 ## How it works
 
