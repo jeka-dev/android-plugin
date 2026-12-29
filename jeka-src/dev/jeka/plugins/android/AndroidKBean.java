@@ -36,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 @JkDoc("""
@@ -537,7 +538,7 @@ public class AndroidKBean extends KBean {
 
     @JkDoc("Tests and packs every flavor, for the build type (see buildType), in one command: runs 'project: test pack' for " +
             "each, two or more at the same time, with an output directory of its own, jeka-output/variants/<variant>, and " +
-            "prints the paths of the APKs. @android.flavor restricts it to the variants having this flavor.")
+            "prints the paths of the APKs. -D@android.flavor=... restricts it to the variants having this flavor.")
     public void buildVariants() {
         if (type == Type.FEATURE) {
             System.out.println("The feature " + getBaseDir().getFileName() + " is built with its base app, "
@@ -549,7 +550,10 @@ public class AndroidKBean extends KBean {
         Map<String, Path> outputs = new LinkedHashMap<>();
         String fileName = projectKBean.project.artifactLocator.getArtifactPath("", type == Type.APP ? "apk" : "aar")
                 .getFileName().toString();
-        for (List<String> combination : Variants.combinations(flavorMap(), flavorDimensions, flavor)) {
+        // The flavor of the property files is the default one of the other commands: it restricts nothing here
+        boolean fromFile = System.getProperty("@android.flavor") == null
+                && Objects.equals(flavor, getRunbase().getProperties().get("@android.flavor"));
+        for (List<String> combination : Variants.combinations(flavorMap(), flavorDimensions, fromFile ? null : flavor)) {
             String name = new Variants.Variant(combination, List.of(), buildTypeName()).name();
             String dir = JkLocator.OUTPUT_PATH + "/variants/" + name;
             List<String> args = new ArrayList<>(List.of("project:", "test", "pack"));
