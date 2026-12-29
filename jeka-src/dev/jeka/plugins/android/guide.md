@@ -17,7 +17,7 @@ jeka.classpath=dev.jeka:android-plugin:${pluginVersion} & dev.jeka:kotlin-plugin
 @project=on
 @project.moduleId=com.example:hello
 @project.version=1.0.0
-@project.javaVersion=17
+@project.javaVersion=21
 
 # Kotlin, with the Compose compiler
 @kotlin=on

@@ -417,7 +417,9 @@ final class AndroidAppBuild {
      * the merged manifest and the merged assets of the app.
      */
     void writeTestConfig(Path testClassDir) {
-        if (!Files.isRegularFile(linkedResources())) {
+        // Without tests, this file would make the test runner look for tests in the test classes
+        if (!Files.isRegularFile(linkedResources())
+                || !project.test.compilation.layout.resolveSources().containFiles()) {
             return;
         }
         Path mergedAssets = workDir().resolve("merged-assets");
