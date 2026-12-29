@@ -33,6 +33,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -294,6 +295,9 @@ public class AndroidKBean extends KBean {
 
     @JkDoc("For 'android: preview': milliseconds to wait for a preview to render before capturing it.")
     public int previewDelay = 1500;
+
+    @JkDoc("Options of 'android: distribute', as '@android.distribution.testers=me@example.com'.")
+    public final JkDistributionOptions distribution = new JkDistributionOptions();
 
     @JkDoc("Number of log lines printed by 'android: logcat'.")
     public int logcatLines = 200;
@@ -573,6 +577,43 @@ public class AndroidKBean extends KBean {
             AndroidFiles.deleteIfExists(passwordFile);
         }
         System.out.println("Installed " + bundle.getFileName() + " on " + serial);
+    }
+
+    @JkDoc("Sends the APK built by 'project: pack' to testers with Firebase App Distribution, and prints the link " +
+            "to install it on a phone. It is the APK of the selected variant. See @android.distribution.")
+    public void distribute() {
+        AndroidAppBuild build = requireApp("distribute");
+        Path apk = build.apkPath();
+        if (!Files.isRegularFile(apk)) {
+            throw new IllegalStateException("No APK found at " + apk + ". Build it first: "
+                    + "'jeka project: pack android: distribute'.");
+        }
+        if (distribution.appId == null || distribution.appId.isBlank()) {
+            throw new IllegalStateException("Set '@android.distribution.appId' to the id of the app in Firebase, "
+                    + "shown in the settings of the Firebase project. The app is registered there with the "
+                    + "application id " + resolvedApplicationId() + ".");
+        }
+        if (signingConfig() == null) {
+            throw new IllegalStateException("The APK of the " + buildTypeName() + " build type is not signed: it "
+                    + "can't be installed. Set @android." + buildTypeName() + ".keystore.");
+        }
+        List<String> testers = commaSeparated(distribution.testers);
+        List<String> groups = commaSeparated(distribution.groups);
+        System.out.println("Uploading " + apk.getFileName() + " (" + resolvedApplicationId() + ", "
+                + variant().name() + ", " + megabytes(apk) + " MB) to Firebase App Distribution...");
+        AppDistribution.Release release = AppDistribution.of(distributionCredentials())
+                .distribute(distribution.appId.trim(), apk, distribution.releaseNotes, testers, groups);
+        System.out.println("Release " + release.displayVersion() + " (" + release.buildVersion() + ")"
+                + (release.unmodified() ? ": this APK was already uploaded" : " uploaded"));
+        if (testers.isEmpty() && groups.isEmpty()) {
+            System.out.println("Given to nobody: set @android.distribution.testers or @android.distribution.groups.");
+        } else {
+            List<String> all = new ArrayList<>(testers);
+            groups.forEach(group -> all.add("group " + group));
+            System.out.println("Given to " + String.join(", ", all));
+        }
+        System.out.println("Install: " + release.testingUri());
+        System.out.println("Console: " + release.consoleUri());
     }
 
     @JkDoc("Lists the connected devices and emulators: serial, state and model.")
@@ -965,6 +1006,35 @@ public class AndroidKBean extends KBean {
         String serial = adb.selectDevice(device);
         adb.install(serial, apk);
         return serial;
+    }
+
+    private Path distributionCredentials() {
+        String file = distribution.credentialsFile;
+        if (file == null || file.isBlank()) {
+            file = System.getenv("GOOGLE_APPLICATION_CREDENTIALS");
+        }
+        if (file == null || file.isBlank()) {
+            throw new IllegalStateException("No service account: set '@android.distribution.credentialsFile', or the "
+                    + "GOOGLE_APPLICATION_CREDENTIALS environment variable, to its JSON key file.");
+        }
+        Path path = getBaseDir().resolve(file.trim());
+        if (!Files.isRegularFile(path)) {
+            throw new IllegalStateException("No service account key found at " + path + ".");
+        }
+        return path;
+    }
+
+    private static List<String> commaSeparated(String text) {
+        return text == null ? List.of()
+                : Arrays.stream(text.split(",")).map(String::trim).filter(item -> !item.isEmpty()).toList();
+    }
+
+    private static String megabytes(Path file) {
+        try {
+            return String.format(Locale.ROOT, "%.1f", Files.size(file) / 1e6);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private AndroidAppBuild requireApp(String command) {
