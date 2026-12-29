@@ -62,6 +62,19 @@ jobs:
         grep -q "AAR created at lib/" build.log
         grep -q "The AAR com.example.modules.lib refers to resources" build.log
 
+    # From the root of a project with several modules, each one runs the command: a single emulator must start
+    - name: Emulator and instrumented tests
+      run: |
+        sudo chmod 666 /dev/kvm
+        SDK="-Djeka.version=. -D@android.acceptLicense=true --stacktrace"
+        (cd samples/modules && $JEKA $SDK android: emulator && $JEKA $SDK android: emulator)
+        ~/.jeka/cache/android/sdk/platform-tools/adb devices | tee devices.txt
+        test "$(grep -c '^emulator-' devices.txt)" = 1
+        (cd samples/compose && $JEKA $SDK project: pack android: connectedTest)
+        (cd samples/app && $JEKA $SDK project: pack android: connectedTest)
+        (cd samples/modules && $JEKA $SDK android: emulatorStop)
+        (cd samples/compose && $JEKA $SDK android: emulator emulatorStop)
+
     - name: Publish
       if: startsWith(github.ref, 'refs/tags/')
       env:

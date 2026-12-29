@@ -7,6 +7,7 @@ import dev.jeka.core.api.depmanagement.JkVersion;
 import dev.jeka.core.api.depmanagement.artifact.JkArtifactId;
 import dev.jeka.core.api.depmanagement.publication.JkMavenPublication;
 import dev.jeka.core.api.java.JkJavaVersion;
+import dev.jeka.core.api.kotlin.JkKotlinCompiler;
 import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.project.JkProjectPackaging;
 import dev.jeka.core.api.system.JkInfo;
@@ -168,7 +169,7 @@ public class AndroidKBean extends KBean {
      */
     public static class AndroidTestOptions {
 
-        @JkDoc("Dependencies of the instrumented tests (src/androidTest/java), as Maven coordinates separated by " +
+        @JkDoc("Dependencies of the instrumented tests (src/androidTest), as Maven coordinates separated by " +
                 "spaces.")
         @JkDepSuggest
         public String dependencies = InstrumentedTests.DEFAULT_DEPENDENCIES;
@@ -836,7 +837,8 @@ public class AndroidKBean extends KBean {
     }
 
     @JkDoc("Starts a headless emulator, downloading the emulator and the system image on first use (see " +
-            "emulator.api and emulator.image), waits until it has booted and has a network, and prints its serial. It keeps running " +
+            "emulator.api and emulator.image), waits until it has booted and has a network, and prints its serial. If it already " +
+            "runs, only prints its serial. It keeps running " +
             "after JeKa exits: stop it with 'android: emulatorStop'.")
     public void emulator() {
         JkAndroidSdk sdk = sdk();
@@ -855,7 +857,11 @@ public class AndroidKBean extends KBean {
                     throw new IllegalStateException("Several emulators are running: choose one with "
                             + "'-D@android.device=<serial>'.");
                 })
-                .orElseThrow(() -> new IllegalStateException("No emulator running.")) : device.trim();
+                .orElse(null) : device.trim();
+        if (serial == null) {  // already stopped, maybe for another module of the build
+            System.out.println("No emulator running.");
+            return;
+        }
         adb.killEmulator(serial);
         System.out.println("Emulator stopped: " + serial);
     }
@@ -974,13 +980,14 @@ public class AndroidKBean extends KBean {
         return result;
     }
 
-    @JkDoc("Runs the instrumented tests of src/androidTest/java on the device: builds the test APK, installs it " +
+    @JkDoc("Runs the instrumented tests of src/androidTest/kotlin and src/androidTest/java on the device: builds the test APK, installs it " +
             "with the APK built by 'project: pack', runs the tests with AndroidJUnitRunner, prints one line per test " +
             "and a summary, writes them in jeka-output/android/test-results/connected.txt, and fails if a test " +
             "fails.")
     public void connectedTest() {
         AndroidAppBuild build = requireApp("connectedTest");
-        InstrumentedTests tests = new InstrumentedTests(projectKBean.project, new Settings());
+        InstrumentedTests tests = new InstrumentedTests(projectKBean.project, new Settings(),
+                this::kotlinCompiler);
         projectKBean.project.compilation.runIfNeeded();
         Path testApk = tests.buildTestApk(List.of(androidTest.dependencies.trim().split("[\\s,]+")));
         Adb adb = adb();
@@ -1143,6 +1150,22 @@ public class AndroidKBean extends KBean {
     }
 
     // ----------------------------------- Internals --------------------------------------------
+
+    // The one of the Kotlin plugin, with its compiler plugins, as Compose. This plugin doesn't depend on it.
+    private JkKotlinCompiler kotlinCompiler() {
+        for (KBean bean : getRunbase().getBeans()) {
+            if (bean.getClass().getName().equals("dev.jeka.plugins.kotlin.KotlinKBean")) {
+                try {
+                    Object kotlinJvm = bean.getClass().getMethod("getKotlinJvm").invoke(bean);
+                    return (JkKotlinCompiler) kotlinJvm.getClass().getMethod("getKotlinCompiler").invoke(kotlinJvm);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException("Cannot get the Kotlin compiler of the Kotlin plugin", e);
+                }
+            }
+        }
+        throw new IllegalStateException("The instrumented tests are in Kotlin: add 'dev.jeka:kotlin-plugin' to "
+                + "'jeka.classpath', and set '@kotlin=on'.");
+    }
 
     private String installApk(AndroidAppBuild build) {
         Path apk = build.apkPath();

@@ -76,6 +76,64 @@ Tests that need Android classes on the JVM use Robolectric: add `org.robolectric
 `androidx.test.ext:junit:1.3.0` to `[test]`. The plugin gives it the manifest and the resources of the app. For Compose
 screens, add `androidx.compose.ui:ui-test-junit4:1.11.4`.
 
+Tests on a device go in `src/androidTest/kotlin`, and run with the emulator started (see below):
+
+```properties
+# In jeka.properties. The last two are for Compose screens: createAndroidComposeRule<MainActivity>()
+@android.androidTest.dependencies=androidx.test:runner:1.7.0 androidx.test.ext:junit:1.3.0 androidx.compose.ui:ui-test-junit4:1.11.4
+@android.debug.dependencies=androidx.compose.ui:ui-test-manifest:1.11.4
+```
+
+```shell
+jeka project: pack android: connectedTest                                       # all of them
+jeka project: pack android: connectedTest androidTest.className=com.example.hello.ScreenTest
+```
+
+## Several modules
+
+An app can stay at the root of the project, and share the module `core` with a second app, `other`. The modules inherit the
+properties of the root, but those that start with `_`:
+
+```properties
+# jeka.properties, at the root
+jeka.version=${jekaVersion}
+jeka.java.version=21
+jeka.classpath=dev.jeka:android-plugin:${pluginVersion} & dev.jeka:kotlin-plugin
+_jeka.child-bases=core, other
+@project=on
+@project.version=1.0.0
+@project.javaVersion=21
+@kotlin=on
+@android=on
+@android.compileSdk=36
+@android.minSdk=26
+@android.acceptLicense=true
+_@project.moduleId=com.example:hello
+_@kotlin.plugin.0=org.jetbrains.kotlin:kotlin-compose-compiler-plugin
+_@android.type=APP
+_@android.namespace=com.example.hello
+
+# core/jeka.properties: an Android library. For plain Kotlin, replace the last two lines with @android=off
+@project.moduleId=com.example:core
+@android.type=LIBRARY
+@android.namespace=com.example.core
+
+# other/jeka.properties
+@project.moduleId=com.example:other
+@kotlin.plugin.0=org.jetbrains.kotlin:kotlin-compose-compiler-plugin
+@android.type=APP
+@android.namespace=com.example.other
+```
+
+Each module has its own `jeka.project.deps`, `src` and `jeka-output`. An app uses `core` with its path in `[compile]`: `./core` for
+the app at the root, `../core` for `other`.
+
+```shell
+jeka project: test pack               # all the modules, from the root
+jeka -cb=other project: test pack     # one module
+jeka -cb=other android: run           # the commands on a device are for one module
+```
+
 ## Editions (product flavors)
 
 ```properties
@@ -132,5 +190,5 @@ To chain many actions, or to install an APK of `jeka-output/variants`, call adb 
 ## Go further
 
 - `jeka android: lint` runs Android Lint.
-- `jeka android: --doc` lists all the options and commands. Native code, modules, libraries, view binding:
+- `jeka android: --doc` lists all the options and commands. Native code, publishing a library, view binding:
   https://github.com/jeka-dev/android-plugin
