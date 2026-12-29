@@ -2,7 +2,7 @@
 
 ![Build Status](https://github.com/jeka-dev/android-plugin/actions/workflows/main.yml/badge.svg)
 
-# Android plugin for JeKa
+# Android Plugin for JeKa
 
 Builds Android libraries (AAR) and applications (APK, AAB) with [JeKa](https://jeka.dev), and drives devices and
 emulators, without Android Studio and without installing the Android SDK.
@@ -18,6 +18,15 @@ and outputs written to known paths. The roadmap is in [#1](https://github.com/je
 > It needs JeKa 0.12.0 or greater (tested with JeKa 0.12.0): with older versions, the AAR dependencies declared without
 > `<type>aar</type>` are not found or found in two versions, the code of Kotlin Multiplatform dependencies is
 > missing, the AAR can't be published, and the dependencies of each module are resolved again at each build.
+
+## Quick start
+
+```shell
+jeka -cp=dev.jeka:android-plugin:<version> android: guide
+```
+
+prints [one page](jeka-src/dev/jeka/plugins/android/guide.md) with all you need to create, build, run and test an app. It is
+in the plugin, so it matches its version. Give this command to your AI agent: it won't have to read the rest of this README.
 
 ## Features
 
@@ -39,6 +48,20 @@ and outputs written to known paths. The roadmap is in [#1](https://github.com/je
   Google's Maven repository.
 - Fast rebuilds: each dependency is dexed once and cached; resources and the APK are rebuilt only when their inputs
   change.
+
+## Initialization
+
+**Required.** The plugin has no effect on the build until it is initialized. Having it in `jeka.classpath`, or setting its
+properties, is not enough. Either:
+
+- add `@android=on` to *jeka.properties*, to [initialize it](https://jeka-dev.github.io/jeka/concepts/kbean-lifecycle/#which-kbeans-are-initialized) on every run of `jeka`;
+- or name it on the command line, to initialize it for that run only: `jeka project: pack android:`.
+
+| Command | Without initialization | With initialization |
+|---|---|---|
+| `jeka project: compile` | Compiles without the Android SDK: Android classes are not found. | Compiles against the Android SDK, with the classes generated from the resources. |
+| `jeka project: pack` | Creates a plain jar. | Creates the AAR of a library, or the APK of an app (`@android.type=APP`). |
+| `jeka android: bundle`, `install`, `run`... | Work: naming `android` initializes it. | Same. |
 
 ## Applications
 
@@ -62,9 +85,7 @@ jeka.classpath=dev.jeka:android-plugin:<version>
 @android.acceptLicense=true
 ```
 
-`@android=on` [initializes the
-plugin](https://jeka-dev.github.io/jeka/concepts/kbean-lifecycle/#which-kbeans-are-initialized) automatically, on every
-run of `jeka`: the project compiles against the Android SDK, and `jeka project: pack` creates the AAR or the APK.
+`@android=on` is required: see [Initialization](#initialization).
 
 `jeka.project.deps`:
 
@@ -385,7 +406,7 @@ jeka.classpath=dev.jeka:android-plugin:<version> & dev.jeka:kotlin-plugin
 
 Kotlin sources can use the `R` classes from JeKa 0.11.80.
 
-## Options
+## Properties
 
 | Property | Default | Description |
 |---|---|---|
@@ -491,7 +512,7 @@ dex files; it is signed with jarsigner.
 - `android.jar` is on the classpath rather than the boot classpath: Java APIs missing from Android are not reported at
   compile time.
 
-## Samples
+## Examples
 
 From this repository, build the plugin first with `./jeka jekasrc: pack`, then:
 

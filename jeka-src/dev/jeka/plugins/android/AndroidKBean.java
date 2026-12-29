@@ -39,6 +39,7 @@ import java.util.function.Consumer;
 
 @JkDoc("""
         Builds Android libraries (AAR) and apps (APK, AAB) without Android Studio, and drives devices.
+        Start with 'jeka android: guide': one page to create, build, run and test an app.
 
         Configures the project KBean; no local Android SDK is needed.
         The Android SDK platform and the build tools are downloaded on first use and cached.
@@ -457,6 +458,12 @@ public class AndroidKBean extends KBean {
     }
 
     // ----------------------------------- Commands ---------------------------------------------
+
+    @JkDoc("Prints a one-page guide to create, build, run and test an app, for people and AI agents. It matches this " +
+            "version of the plugin, and works in an empty directory.")
+    public void guide() {
+        System.out.println(Guide.text());
+    }
 
     @JkDoc("Prints the resolved Android configuration: SDK, tools and output paths.")
     public void info() {
@@ -1333,7 +1340,7 @@ public class AndroidKBean extends KBean {
     private String requiredNamespace() {
         if ((namespace == null || namespace.isBlank())) {
             throw new IllegalStateException("No namespace set. Add '@android.namespace=<package>' to "
-                    + "jeka.properties, e.g. '@android.namespace=com.example.myapp'.");
+                    + "jeka.properties, e.g. '@android.namespace=com.example.myapp'. " + Guide.POINTER);
         }
         return namespace.trim();
     }
