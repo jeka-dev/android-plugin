@@ -1,0 +1,13 @@
+name: Emulator network experiment
+on: {push: {branches: [tmp-emulator-network]}}
+jobs:
+  net:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy: {fail-fast: false, matrix: {avd: [jeka, avdmanager]}}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo chmod 666 /dev/kvm
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install platform-tools emulator "system-images;android-36;default;x86_64" > /dev/null
+      - run: sudo -E unshare -n bash net.sh ${{ matrix.avd }}
