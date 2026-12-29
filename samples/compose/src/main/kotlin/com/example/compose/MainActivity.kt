@@ -36,6 +36,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+internal fun clicksText(count: Int) = "Clicked $count times"
+
 @Composable
 fun Counter(title: String) {
     var count by remember { mutableIntStateOf(0) }
@@ -45,7 +47,7 @@ fun Counter(title: String) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(text = title, style = MaterialTheme.typography.headlineSmall)
-        Text(text = "Clicked $count times")
+        Text(text = clicksText(count))
         Button(onClick = { count++ }) {
             Text("Click me")
         }

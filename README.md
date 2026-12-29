@@ -108,7 +108,7 @@ jeka android: logcat                # prints the last log lines of the app
 jeka project: pack android: distribute   # sends the APK to testers' phones with Firebase App Distribution
 jeka android: screenshot            # saves a screenshot in jeka-output/android/screenshots/ and prints its path
 jeka android: preview               # renders the Compose previews on the device, as PNGs and an HTML page
-jeka android: connectedTest         # runs the instrumented tests of src/androidTest/java on the device
+jeka android: connectedTest         # runs the instrumented tests of src/androidTest on the device
 jeka android: lint                  # runs Android Lint
 jeka android: uiDump                # saves the views on screen as XML, prints them with the point to tap
 jeka android: input input.tap=540,1200   # taps; also input.swipe=x1,y1,x2,y2, input.text=..., input.key=BACK
@@ -286,7 +286,7 @@ elements of a flavor manifest replace those of the same tag and `android:name`.
   `com/android/tools/test_config.properties` read by Robolectric: the resources, manifest and assets of the app, or
   of the library, and those of their AAR dependencies, as `includeAndroidResources` in Gradle. In a library, the
   unit tests get `R` classes with the ids of these resources.
-- **Instrumented tests** (`src/androidTest/java`) run on the device with `jeka project: pack android: connectedTest`:
+- **Instrumented tests** (`src/androidTest/kotlin` and `src/androidTest/java`) run on the device with `jeka project: pack android: connectedTest`:
   the plugin builds the test APK, with `@android.androidTest.dependencies` (default `androidx.test:runner` and
   `androidx.test.ext:junit`) pinned to the versions of the app, and the resources and assets of `src/androidTest`,
   runs AndroidJUnitRunner, prints a line per test (`PASSED`, `FAILED` with its stack, `IGNORED`) and a summary, and
@@ -515,7 +515,6 @@ dex files; it is signed with jarsigner.
 - Lint reads the project without the Gradle model: the modules a module depends on are given to Lint as libraries
   (AARs), not as projects. When a view id is declared in the module and in such a dependency with different view
   types, Lint may report the cast to the type of the module as wrong (`WrongViewCast`).
-- Instrumented tests are compiled from Java sources only (`src/androidTest/java`).
 - Dynamic features: their own dependencies (besides those of the base app) are not supported; build and bundle them
   from the parent directory. On-demand delivery works through Google Play only; locally, `installBundle` installs
   the install-time features, which bundletool merges into the base APK.

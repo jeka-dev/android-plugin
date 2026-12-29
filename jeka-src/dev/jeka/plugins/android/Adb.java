@@ -111,10 +111,33 @@ final class Adb {
     }
 
     /**
-     * Stops an emulator.
+     * Returns the serial of the running emulator of the specified virtual device, or <code>null</code>.
+     */
+    String runningEmulator(String avdName) {
+        for (Device device : devices()) {
+            if (device.serial.startsWith("emulator-")) {
+                JkProcResult result = process(List.of("-s", device.serial, "emu", "avd", "name")).exec();
+                if (new String(result.getStdout()).lines().map(String::trim).anyMatch(avdName::equals)) {
+                    return device.serial;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Stops an emulator, and waits until it is gone: its virtual device can then be started again.
      */
     void killEmulator(String serial) {
         run(List.of("-s", serial, "emu", "kill"), "adb emu kill");
+        for (int i = 0; i < 60 && devices().stream().anyMatch(device -> device.serial.equals(serial)); i++) {
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 
     void install(String serial, Path apk) {

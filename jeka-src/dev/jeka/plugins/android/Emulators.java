@@ -5,8 +5,11 @@ import dev.jeka.core.api.system.JkLog;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -90,6 +93,27 @@ final class Emulators {
      * The emulator keeps running after JeKa exits; its output goes to a log file in the AVD directory.
      */
     String start(int api, String tag, String abi, int bootTimeoutSeconds) {
+        String name = avdName(api, tag, abi);
+        // Each module of a build runs the command, maybe at the same time, and so can another JeKa process: the first one
+        // starts the emulator, the others find it. An emulator refuses a virtual device already in use.
+        synchronized (Emulators.class) {
+            AndroidFiles.createDirectories(avdHome());
+            try (FileChannel channel = FileChannel.open(avdHome().resolve(name + ".lock"), StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE); FileLock ignored = channel.lock()) {
+                String running = adb.runningEmulator(name);
+                if (running != null) {
+                    JkLog.info("Emulator %s already running on %s", name, running);
+                    awaitBoot(running, null, null, bootTimeoutSeconds);
+                    return running;
+                }
+                return startNew(api, tag, abi, bootTimeoutSeconds);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+    }
+
+    private String startNew(int api, String tag, String abi, int bootTimeoutSeconds) {
         Path emulator = sdk.getEmulator();
         Path avdDir = createAvd(api, tag, abi);
         String name = avdName(api, tag, abi);
@@ -111,9 +135,15 @@ final class Emulators {
             throw new UncheckedIOException("Cannot start " + emulator, e);
         }
         JkLog.info("Emulator %s starting on %s, logs in %s", name, serial, log);
+        awaitBoot(serial, process, log, bootTimeoutSeconds);
+        return serial;
+    }
+
+    // process and log are null for an emulator started by another run
+    private void awaitBoot(String serial, Process process, Path log, int bootTimeoutSeconds) {
         long deadline = System.currentTimeMillis() + bootTimeoutSeconds * 1000L;
         while (System.currentTimeMillis() < deadline) {
-            if (!process.isAlive()) {
+            if (process != null && !process.isAlive()) {
                 throw new IllegalStateException("The emulator stopped (exit code " + process.exitValue() + "):\n"
                         + tail(log));
             }
@@ -121,9 +151,13 @@ final class Emulators {
                 // "System UI isn't responding" would cover the app, with nobody to close it
                 adb.tryShell(serial, "settings", "put", "global", "hide_error_dialogs", "1");
                 connect(serial);
-                return serial;
+                return;
             }
             sleep(2000);
+        }
+        if (process == null) {
+            throw new IllegalStateException("The emulator " + serial + " did not boot within " + bootTimeoutSeconds
+                    + " seconds.");
         }
         process.destroy();
         throw new IllegalStateException("The emulator did not boot within " + bootTimeoutSeconds + " seconds:\n"

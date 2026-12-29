@@ -4,11 +4,14 @@ import java.nio.file.StandardCopyOption;
 
 import dev.jeka.core.api.depmanagement.JkDependencySet;
 import dev.jeka.core.api.depmanagement.resolution.JkResolveResult;
+import dev.jeka.core.api.file.JkPathMatcher;
 import dev.jeka.core.api.file.JkPathTree;
 import dev.jeka.core.api.file.JkPathTreeSet;
 import dev.jeka.core.api.java.JkJavaCompileSpec;
 import dev.jeka.core.api.java.JkJavaCompilerToolChain;
 import dev.jeka.core.api.java.JkJavaVersion;
+import dev.jeka.core.api.kotlin.JkKotlinCompiler;
+import dev.jeka.core.api.kotlin.JkKotlinJvmCompileSpec;
 import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.system.JkLog;
 
@@ -18,11 +21,12 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * Instrumented tests: builds the test APK from src/androidTest/java, then runs it on a device with the app.
+ * Instrumented tests: builds the test APK from src/androidTest/kotlin and src/androidTest/java, then runs it on a device with the app.
  */
 final class InstrumentedTests {
 
@@ -34,13 +38,26 @@ final class InstrumentedTests {
 
     private final AndroidAppBuild.AppSettings settings;
 
-    InstrumentedTests(JkProject project, AndroidAppBuild.AppSettings settings) {
+    private final Supplier<JkKotlinCompiler> kotlinCompiler;
+
+    /**
+     * @param kotlinCompiler Called only if there are Kotlin tests.
+     */
+    InstrumentedTests(JkProject project, AndroidAppBuild.AppSettings settings,
+                      Supplier<JkKotlinCompiler> kotlinCompiler) {
         this.project = project;
         this.settings = settings;
+        this.kotlinCompiler = kotlinCompiler;
     }
 
-    Path sourceDir() {
-        return project.getBaseDir().resolve("src/androidTest/java");
+    // Kotlin and Java files can be in both directories, as in Android Studio
+    private JkPathTreeSet sources() {
+        return JkPathTreeSet.ofRoots(project.getBaseDir().resolve("src/androidTest/kotlin"),
+                project.getBaseDir().resolve("src/androidTest/java"));
+    }
+
+    private boolean hasSources(String pattern) {
+        return sources().andMatcher(JkPathMatcher.of(pattern)).containFiles();
     }
 
     private Path testResDir() {
@@ -68,8 +85,11 @@ final class InstrumentedTests {
      * Builds the signed test APK: the test classes and the test dependencies missing from the app.
      */
     Path buildTestApk(List<String> dependencies) {
-        if (!JkPathTree.of(sourceDir()).andMatching("**/*.java").containFiles()) {
-            throw new IllegalStateException("No instrumented test found in " + sourceDir() + ".");
+        boolean kotlinTests = hasSources("**/*.kt");
+        boolean javaTests = hasSources("**/*.java");
+        if (!kotlinTests && !javaTests) {
+            throw new IllegalStateException("No instrumented test found in src/androidTest/kotlin nor "
+                    + "src/androidTest/java of " + project.getBaseDir() + ".");
         }
         Path workDir = workDir();
         if (Files.exists(workDir)) {
@@ -155,15 +175,30 @@ final class InstrumentedTests {
         classpath.add(project.compilation.layout.resolveClassDir());
         classpath.addAll(project.compilation.resolveDependenciesAsFiles());
         classpath.addAll(testFiles);
-        JkJavaCompileSpec spec = JkJavaCompileSpec.of()
-                .setSources(JkPathTreeSet.ofRoots(sourceDir()))
-                .setClasspath(classpath)
-                .setOutputDir(classDir);
         JkJavaVersion javaVersion = project.getJvmTargetVersion() == null ? JkJavaVersion.V17
                 : project.getJvmTargetVersion();
-        JkJavaCompilerToolChain.Status status = project.compilerToolChain.compile(javaVersion, spec);
-        if (status == JkJavaCompilerToolChain.Status.FAILED) {
-            throw new IllegalStateException("Compilation of the instrumented tests failed.");
+        if (kotlinTests) {
+            boolean compiled = kotlinCompiler.get().compile(JkKotlinJvmCompileSpec.of()
+                    .setSources(sources())
+                    .setClasspath(classpath)
+                    .setOutputDir(classDir)
+                    .setTargetVersion(javaVersion)
+                    // The tests see the internal declarations of the app
+                    .addOptions("-Xfriend-paths=" + project.compilation.layout.resolveClassDir().toAbsolutePath()));
+            if (!compiled) {
+                throw new IllegalStateException("Compilation of the instrumented tests failed.");
+            }
+            classpath.add(0, classDir);
+        }
+        if (javaTests) {
+            JkJavaCompileSpec spec = JkJavaCompileSpec.of()
+                    .setSources(sources().andMatcher(JkPathMatcher.of("**/*.java")))
+                    .setClasspath(classpath)
+                    .setOutputDir(classDir);
+            JkJavaCompilerToolChain.Status status = project.compilerToolChain.compile(javaVersion, spec);
+            if (status == JkJavaCompilerToolChain.Status.FAILED) {
+                throw new IllegalStateException("Compilation of the instrumented tests failed.");
+            }
         }
 
         // Dex and package, with the R classes of the test AARs
