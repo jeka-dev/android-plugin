@@ -33,8 +33,8 @@ jeka.classpath=dev.jeka:android-plugin:${pluginVersion} & dev.jeka:kotlin-plugin
 # To increase with each version given to users
 @android.versionCode=1
 # KSP processors, separated by spaces, and their options
-@android.kspProcessors=androidx.room:room-compiler:2.8.5
-@android.kspOptions=room.generateKotlin=true
+@android.ksp.processors=androidx.room:room-compiler:2.8.5
+@android.ksp.options=room.generateKotlin=true
 # Accepts https://developer.android.com/studio/terms : only if your user agrees
 @android.acceptLicense=true
 ```
@@ -120,7 +120,7 @@ R8 applies the rules of the libraries, and those of `proguard-rules.pro` if this
 jeka android: emulator                # starts it without window, and returns when it is ready. Can run during a build
 jeka project: pack android: run       # builds, installs and starts the app
 jeka android: uiDump                  # what is on screen: texts, descriptions, and the point to tap for each
-jeka android: input tap=540,1200      # also text=hello, key=BACK, swipe=x1,y1,x2,y2
+jeka android: input input.tap=540,1200   # also input.text=hello, input.key=BACK, input.swipe=x1,y1,x2,y2
 jeka android: screenshot              # prints the path of the PNG
 jeka android: logcat                  # last log lines of the app
 jeka android: emulatorStop

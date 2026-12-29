@@ -77,6 +77,193 @@ public class AndroidKBean extends KBean {
     }
 
     /**
+     * Options of the native code (<code>src/main/cpp</code>, <code>src/main/jni</code>).
+     */
+    public static class NativeCodeOptions {
+
+        @JkDoc("ABIs of the native code (src/main/cpp with CMake, src/main/jni with ndk-build), comma-separated.")
+        @JkDepSuggest(versionOnly = true, hint = "arm64-v8a,armeabi-v7a,x86_64,x86")
+        public String abis = String.join(",", NativeBuild.ALL_ABIS);
+
+        @JkDoc("Version of the NDK building the native code, downloaded on first use.")
+        public String ndkVersion = NativeBuild.DEFAULT_NDK_VERSION;
+
+        @JkDoc("Version of CMake building the native code, downloaded on first use.")
+        public String cmakeVersion = NativeBuild.DEFAULT_CMAKE_VERSION;
+
+        @JkDoc("Extra arguments given to CMake, separated by spaces, as '-DANDROID_STL=c++_shared'.")
+        public String cmakeArguments;
+
+        private NativeCodeOptions() {
+        }
+    }
+
+    /**
+     * Options of KSP, the annotation processing of Kotlin.
+     */
+    public static class KspOptions {
+
+        @JkDoc("KSP processors, as Maven coordinates separated by spaces, as 'androidx.room:room-compiler:2.7.2'. " +
+                "They run on the Kotlin and Java sources before compilation.")
+        @JkDepSuggest
+        public String processors;
+
+        @JkDoc("Options of the KSP processors, separated by spaces, as 'room.generateKotlin=true'.")
+        public String options;
+
+        @JkDoc("Version of KSP (com.google.devtools.ksp:symbol-processing-aa-embeddable).")
+        @JkDepSuggest(versionOnly = true, hint = "com.google.devtools.ksp:symbol-processing-aa-embeddable:")
+        public String version = Ksp.DEFAULT_VERSION;
+
+        private KspOptions() {
+        }
+    }
+
+    /**
+     * Options of <code>android: input</code>.
+     */
+    public static class InputOptions {
+
+        @JkDoc("For 'android: input': point to tap, as 'x,y'. 'android: uiDump' prints the point of each view.")
+        public String tap;
+
+        @JkDoc("For 'android: input': swipe, as 'x1,y1,x2,y2' or 'x1,y1,x2,y2,durationMs'.")
+        public String swipe;
+
+        @JkDoc("For 'android: input': text to type in the focused field.")
+        public String text;
+
+        @JkDoc("For 'android: input': key to press, as 'BACK', 'HOME', 'ENTER' or a key code.")
+        @JkSuggest({"BACK", "HOME", "ENTER", "MENU", "APP_SWITCH", "TAB", "DEL", "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT",
+                "DPAD_RIGHT", "DPAD_CENTER", "VOLUME_UP", "VOLUME_DOWN", "POWER"})
+        public String key;
+
+        private InputOptions() {
+        }
+    }
+
+    /**
+     * Options of <code>android: emulator</code>.
+     */
+    public static class EmulatorOptions {
+
+        @JkDoc("API level of the system image run by 'android: emulator'.")
+        @JkSuggest({"36", "35", "34", "33"})
+        public int api = 36;
+
+        @JkDoc("Kind of system image run by 'android: emulator': 'default' (AOSP), 'google_apis' or " +
+                "'google_apis_playstore'.")
+        @JkSuggest({"default", "google_apis", "google_apis_playstore"})
+        public String image = "default";
+
+        @JkDoc("Seconds to wait for the emulator to boot.")
+        public int bootTimeout = 600;
+
+        private EmulatorOptions() {
+        }
+    }
+
+    /**
+     * Options of the instrumented tests (<code>src/androidTest</code>).
+     */
+    public static class AndroidTestOptions {
+
+        @JkDoc("Dependencies of the instrumented tests (src/androidTest/java), as Maven coordinates separated by " +
+                "spaces.")
+        @JkDepSuggest
+        public String dependencies = InstrumentedTests.DEFAULT_DEPENDENCIES;
+
+        @JkDoc("For 'android: connectedTest': runs only this test class, or 'class#method'.")
+        public String className;
+
+        @JkDoc("For 'android: connectedTest': disables the window and transition animations during the tests " +
+                "(am instrument --no-window-animation), as animationsDisabled in Gradle: Espresso needs them off.")
+        public boolean animationsDisabled;
+
+        private AndroidTestOptions() {
+        }
+    }
+
+    /**
+     * Options of <code>android: lint</code>.
+     */
+    public static class LintOptions {
+
+        @JkDoc("For 'android: lint': fails the build when Lint reports errors.")
+        public boolean failOnError = true;
+
+        @JkDoc("For 'android: lint': treats the warnings as errors.")
+        public boolean warningsAsErrors;
+
+        @JkDoc("For 'android: lint': ids of the checks to disable, comma-separated, as 'CheckResult,InflateParams'.")
+        @JkDepSuggest(versionOnly = true, hint = "CheckResult,InflateParams,MissingTranslation,UnusedResources," +
+                "ObsoleteSdkInt,GradleDependency,IconMissingDensityFolder,ContentDescription")
+        public String disable;
+
+        @JkDoc("For 'android: lint': a lint.xml configuration file, relative to the base dir, as 'lint.xml'.")
+        @JkSuggest({"lint.xml"})
+        public String config;
+
+        @JkDoc("Version of Android Lint, from Google's Maven repository (com.android.tools.lint:lint).")
+        @JkDepSuggest(versionOnly = true, hint = "com.android.tools.lint:lint:")
+        public String version = AndroidAppBuild.MANIFEST_MERGER_DEFAULT_VERSION;
+
+        private LintOptions() {
+        }
+    }
+
+    /**
+     * Options of the Compose previews.
+     */
+    public static class PreviewOptions {
+
+        @JkDoc("For 'android: preview': renders only the previews whose function name contains this text.")
+        public String filter;
+
+        @JkDoc("Directory of the reference images of 'android: previewCheck', relative to the base directory.")
+        public String referenceDir = "src/test/previews";
+
+        @JkDoc("For 'android: previewCheck': maximum difference of a color channel (0-255) for pixels to be the same.")
+        public int tolerance = 8;
+
+        @JkDoc("For 'android: preview': milliseconds to wait for a preview to render before capturing it.")
+        public int delay = 1500;
+
+        private PreviewOptions() {
+        }
+    }
+
+    /**
+     * Versions of the Android build tools, from Google's Maven repository.
+     */
+    public static class ToolVersions {
+
+        @JkDoc("Version of aapt2, from Google's Maven repository (com.android.tools.build:aapt2).")
+        @JkDepSuggest(versionOnly = true, hint = "com.android.tools.build:aapt2:")
+        public String aapt2 = Aapt2.DEFAULT_VERSION;
+
+        @JkDoc("Version of D8, from Google's Maven repository (com.android.tools:r8).")
+        @JkDepSuggest(versionOnly = true, hint = "com.android.tools:r8:")
+        public String r8 = Dexer.DEFAULT_VERSION;
+
+        @JkDoc("Version of the manifest merger, from Google's Maven repository " +
+                "(com.android.tools.build:manifest-merger).")
+        @JkDepSuggest(versionOnly = true, hint = "com.android.tools.build:manifest-merger:")
+        public String manifestMerger = AndroidAppBuild.MANIFEST_MERGER_DEFAULT_VERSION;
+
+        @JkDoc("Version of apksig, signing the APKs, from Google's Maven repository (com.android.tools.build:apksig).")
+        @JkDepSuggest(versionOnly = true, hint = "com.android.tools.build:apksig:")
+        public String apksig = Signing.APKSIG_DEFAULT_VERSION;
+
+        @JkDoc("Version of bundletool, from Google's Maven repository (com.android.tools.build:bundletool).")
+        @JkDepSuggest(versionOnly = true, hint = "com.android.tools.build:bundletool:")
+        public String bundletool = AndroidAppBuild.BUNDLETOOL_DEFAULT_VERSION;
+
+        private ToolVersions() {
+        }
+    }
+
+    /**
      * URL of Google's Maven repository, holding the AndroidX libraries and the Android build tools.
      */
     public static final String GOOGLE_MAVEN_URL = "https://dl.google.com/android/maven2/";
@@ -158,9 +345,8 @@ public class AndroidKBean extends KBean {
     @JkDepSuggest(versionOnly = true, hint = "com.android.tools:desugar_jdk_libs:")
     public String desugarJdkLibsVersion = Desugaring.DEFAULT_VERSION;
 
-    @JkDoc("ABIs of the native code (src/main/cpp with CMake, src/main/jni with ndk-build), comma-separated.")
-    @JkDepSuggest(versionOnly = true, hint = "arm64-v8a,armeabi-v7a,x86_64,x86")
-    public String abis = String.join(",", NativeBuild.ALL_ABIS);
+    @JkDoc("Options of the native code, as '@android.nativeCode.abis=arm64-v8a'.")
+    public final NativeCodeOptions nativeCode = new NativeCodeOptions();
 
     @JkDoc("Also creates an APK per ABI of the native libraries, as <module>-arm64-v8a.apk, next to the universal " +
             "one. Give them distinct version codes before publishing them.")
@@ -170,26 +356,8 @@ public class AndroidKBean extends KBean {
             "density, next to the universal one.")
     public boolean densitySplits;
 
-    @JkDoc("Version of the NDK building the native code, downloaded on first use.")
-    public String ndkVersion = NativeBuild.DEFAULT_NDK_VERSION;
-
-    @JkDoc("Version of CMake building the native code, downloaded on first use.")
-    public String cmakeVersion = NativeBuild.DEFAULT_CMAKE_VERSION;
-
-    @JkDoc("Extra arguments given to CMake, separated by spaces, as '-DANDROID_STL=c++_shared'.")
-    public String cmakeArguments;
-
-    @JkDoc("KSP processors, as Maven coordinates separated by spaces, as 'androidx.room:room-compiler:2.7.2'. " +
-            "They run on the Kotlin and Java sources before compilation.")
-    @JkDepSuggest
-    public String kspProcessors;
-
-    @JkDoc("Options of the KSP processors, separated by spaces, as 'room.generateKotlin=true'.")
-    public String kspOptions;
-
-    @JkDoc("Version of KSP (com.google.devtools.ksp:symbol-processing-aa-embeddable).")
-    @JkDepSuggest(versionOnly = true, hint = "com.google.devtools.ksp:symbol-processing-aa-embeddable:")
-    public String kspVersion = Ksp.DEFAULT_VERSION;
+    @JkDoc("Options of KSP, as '@android.ksp.processors=androidx.room:room-compiler:2.7.2'.")
+    public final KspOptions ksp = new KspOptions();
 
     @JkDoc("Version of the Android SDK platform to compile against, e.g. '36' or '36.1'.")
     @JkSuggest({"36", "36.1", "35", "34"})
@@ -233,74 +401,20 @@ public class AndroidKBean extends KBean {
             "Optional when only one is connected.")
     public String device;
 
-    @JkDoc("For 'android: input': point to tap, as 'x,y'. 'android: uiDump' prints the point of each view.")
-    public String tap;
+    @JkDoc("What 'android: input' sends, as 'jeka android: input input.tap=540,1200'.")
+    public final InputOptions input = new InputOptions();
 
-    @JkDoc("For 'android: input': swipe, as 'x1,y1,x2,y2' or 'x1,y1,x2,y2,durationMs'.")
-    public String swipe;
+    @JkDoc("Options of 'android: emulator', as '@android.emulator.api=35'.")
+    public final EmulatorOptions emulator = new EmulatorOptions();
 
-    @JkDoc("For 'android: input': text to type in the focused field.")
-    public String text;
+    @JkDoc("Options of the instrumented tests, run by 'android: connectedTest'.")
+    public final AndroidTestOptions androidTest = new AndroidTestOptions();
 
-    @JkDoc("For 'android: input': key to press, as 'BACK', 'HOME', 'ENTER' or a key code.")
-    @JkSuggest({"BACK", "HOME", "ENTER", "MENU", "APP_SWITCH", "TAB", "DEL", "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT",
-            "DPAD_RIGHT", "DPAD_CENTER", "VOLUME_UP", "VOLUME_DOWN", "POWER"})
-    public String key;
+    @JkDoc("Options of 'android: lint', as '@android.lint.disable=UnusedResources'.")
+    public final LintOptions lint = new LintOptions();
 
-    @JkDoc("API level of the system image run by 'android: emulator'.")
-    @JkSuggest({"36", "35", "34", "33"})
-    public int emulatorApi = 36;
-
-    @JkDoc("Kind of system image run by 'android: emulator': 'default' (AOSP), 'google_apis' or " +
-            "'google_apis_playstore'.")
-    @JkSuggest({"default", "google_apis", "google_apis_playstore"})
-    public String emulatorImage = "default";
-
-    @JkDoc("Seconds to wait for the emulator to boot.")
-    public int emulatorBootTimeout = 600;
-
-    @JkDoc("Dependencies of the instrumented tests (src/androidTest/java), as Maven coordinates separated by " +
-            "spaces.")
-    @JkDepSuggest
-    public String androidTestDependencies = InstrumentedTests.DEFAULT_DEPENDENCIES;
-
-    @JkDoc("For 'android: connectedTest': runs only this test class, or 'class#method'.")
-    public String testClass;
-
-    @JkDoc("For 'android: connectedTest': disables the window and transition animations during the tests " +
-            "(am instrument --no-window-animation), as animationsDisabled in Gradle: Espresso needs them off.")
-    public boolean testAnimationsDisabled;
-
-    @JkDoc("For 'android: lint': fails the build when Lint reports errors.")
-    public boolean lintFailOnError = true;
-
-    @JkDoc("For 'android: lint': treats the warnings as errors.")
-    public boolean lintWarningsAsErrors;
-
-    @JkDoc("For 'android: lint': ids of the checks to disable, comma-separated, as 'CheckResult,InflateParams'.")
-    @JkDepSuggest(versionOnly = true, hint = "CheckResult,InflateParams,MissingTranslation,UnusedResources," +
-            "ObsoleteSdkInt,GradleDependency,IconMissingDensityFolder,ContentDescription")
-    public String lintDisable;
-
-    @JkDoc("For 'android: lint': a lint.xml configuration file, relative to the base dir, as 'lint.xml'.")
-    @JkSuggest({"lint.xml"})
-    public String lintConfig;
-
-    @JkDoc("Version of Android Lint, from Google's Maven repository (com.android.tools.lint:lint).")
-    @JkDepSuggest(versionOnly = true, hint = "com.android.tools.lint:lint:")
-    public String lintVersion = AndroidAppBuild.MANIFEST_MERGER_DEFAULT_VERSION;
-
-    @JkDoc("For 'android: preview': renders only the previews whose function name contains this text.")
-    public String previewFilter;
-
-    @JkDoc("Directory of the reference images of 'android: previewCheck', relative to the base directory.")
-    public String previewReferenceDir = "src/test/previews";
-
-    @JkDoc("For 'android: previewCheck': maximum difference of a color channel (0-255) for pixels to be the same.")
-    public int previewTolerance = 8;
-
-    @JkDoc("For 'android: preview': milliseconds to wait for a preview to render before capturing it.")
-    public int previewDelay = 1500;
+    @JkDoc("Options of 'android: preview', 'previewRecord' and 'previewCheck'.")
+    public final PreviewOptions preview = new PreviewOptions();
 
     @JkDoc("Options of 'android: distribute', as '@android.distribution.testers=me@example.com'.")
     public final JkDistributionOptions distribution = new JkDistributionOptions();
@@ -308,26 +422,8 @@ public class AndroidKBean extends KBean {
     @JkDoc("Number of log lines printed by 'android: logcat'.")
     public int logcatLines = 200;
 
-    @JkDoc("Version of aapt2, from Google's Maven repository (com.android.tools.build:aapt2).")
-    @JkDepSuggest(versionOnly = true, hint = "com.android.tools.build:aapt2:")
-    public String aapt2Version = Aapt2.DEFAULT_VERSION;
-
-    @JkDoc("Version of D8, from Google's Maven repository (com.android.tools:r8).")
-    @JkDepSuggest(versionOnly = true, hint = "com.android.tools:r8:")
-    public String r8Version = Dexer.DEFAULT_VERSION;
-
-    @JkDoc("Version of the manifest merger, from Google's Maven repository " +
-            "(com.android.tools.build:manifest-merger).")
-    @JkDepSuggest(versionOnly = true, hint = "com.android.tools.build:manifest-merger:")
-    public String manifestMergerVersion = AndroidAppBuild.MANIFEST_MERGER_DEFAULT_VERSION;
-
-    @JkDoc("Version of apksig, signing the APKs, from Google's Maven repository (com.android.tools.build:apksig).")
-    @JkDepSuggest(versionOnly = true, hint = "com.android.tools.build:apksig:")
-    public String apksigVersion = Signing.APKSIG_DEFAULT_VERSION;
-
-    @JkDoc("Version of bundletool, from Google's Maven repository (com.android.tools.build:bundletool).")
-    @JkDepSuggest(versionOnly = true, hint = "com.android.tools.build:bundletool:")
-    public String bundletoolVersion = AndroidAppBuild.BUNDLETOOL_DEFAULT_VERSION;
+    @JkDoc("Versions of the Android build tools, as '@android.toolVersions.r8=9.5.36'.")
+    public final ToolVersions toolVersions = new ToolVersions();
 
     @JkInject
     private ProjectKBean projectKBean;
@@ -498,15 +594,15 @@ public class AndroidKBean extends KBean {
         print("SDK", (sdk.isLocal() ? "local " : "downloaded ") + sdk.getRootDir());
         print("License accepted", Boolean.toString(sdk.isLocal() || acceptLicense));
         print("android.jar", sdk.getPlatformDir(compileSdk).resolve("android.jar") + platformStatus);
-        print("aapt2", Aapt2.MODULE + ":" + aapt2Version + " "
+        print("aapt2", Aapt2.MODULE + ":" + toolVersions.aapt2 + " "
                 + aapt2Exe + (Files.isRegularFile(aapt2Exe) ? "" : " (downloaded on first build)"));
         if (type == Type.APP) {
             AndroidAppBuild build = appBuild(project);
             Path adb = sdk.getPlatformToolsDir().resolve("adb");
-            print("d8", Tools.R8 + ":" + r8Version);
-            print("Manifest merger", Tools.MANIFEST_MERGER + ":" + manifestMergerVersion);
-            print("apksig", Tools.APKSIG + ":" + apksigVersion);
-            print("bundletool", Tools.BUNDLETOOL + ":" + bundletoolVersion);
+            print("d8", Tools.R8 + ":" + toolVersions.r8);
+            print("Manifest merger", Tools.MANIFEST_MERGER + ":" + toolVersions.manifestMerger);
+            print("apksig", Tools.APKSIG + ":" + toolVersions.apksig);
+            print("bundletool", Tools.BUNDLETOOL + ":" + toolVersions.bundletool);
             print("adb", adb + (Files.exists(adb) || Files.exists(adb.resolveSibling("adb.exe")) ? ""
                     : sdk.isLocal() ? " (missing)" : " (downloaded on first device command)"));
             print("Manifest", build.sourceManifest() + existence(build.sourceManifest()));
@@ -613,7 +709,7 @@ public class AndroidKBean extends KBean {
             Path keyPasswordFile = passwordFile.resolveSibling("bundletool-key-password.txt");
             Files.writeString(keyPasswordFile, signingConfig.keyPassword());
             Tools tools = tools();
-            String bundletool = Tools.BUNDLETOOL + ":" + bundletoolVersion;
+            String bundletool = Tools.BUNDLETOOL + ":" + toolVersions.bundletool;
             tools.runJava(bundletool, "com.android.tools.build.bundletool.BundleToolMain", List.of("build-apks",
                     "--bundle=" + bundle, "--output=" + apks, "--overwrite",
                     "--aapt2=" + aapt2().executable(),
@@ -740,12 +836,12 @@ public class AndroidKBean extends KBean {
     }
 
     @JkDoc("Starts a headless emulator, downloading the emulator and the system image on first use (see " +
-            "emulatorApi and emulatorImage), waits until it has booted and has a network, and prints its serial. It keeps running " +
+            "emulator.api and emulator.image), waits until it has booted and has a network, and prints its serial. It keeps running " +
             "after JeKa exits: stop it with 'android: emulatorStop'.")
     public void emulator() {
         JkAndroidSdk sdk = sdk();
-        String serial = new Emulators(sdk, adb()).start(emulatorApi, emulatorImage.trim(), JkAndroidSdk.hostAbi(),
-                emulatorBootTimeout);
+        String serial = new Emulators(sdk, adb()).start(emulator.api, emulator.image.trim(), JkAndroidSdk.hostAbi(),
+                emulator.bootTimeout);
         System.out.println("Emulator ready: " + serial);
     }
 
@@ -773,9 +869,9 @@ public class AndroidKBean extends KBean {
     }
 
     @JkDoc("Renders the previews as 'android: preview' does, and saves them as the reference images of " +
-            "'android: previewCheck', in previewReferenceDir.")
+            "'android: previewCheck', in preview.referenceDir.")
     public void previewRecord() {
-        Path referenceDir = getBaseDir().resolve(previewReferenceDir);
+        Path referenceDir = getBaseDir().resolve(preview.referenceDir);
         AndroidFiles.createDirectories(referenceDir);
         for (Path png : renderPreviews().values()) {
             try {
@@ -788,10 +884,10 @@ public class AndroidKBean extends KBean {
     }
 
     @JkDoc("Renders the previews as 'android: preview' does, compares them with the reference images of " +
-            "previewReferenceDir, prints one line per preview (SAME, DIFFERENT with the share of pixels and a diff " +
+            "preview.referenceDir, prints one line per preview (SAME, DIFFERENT with the share of pixels and a diff " +
             "image, or NEW), and fails if one differs or has no reference.")
     public void previewCheck() {
-        Path referenceDir = getBaseDir().resolve(previewReferenceDir);
+        Path referenceDir = getBaseDir().resolve(preview.referenceDir);
         Path diffDir = projectKBean.project.getOutputDir().resolve("android/previews/diffs");
         if (Files.exists(diffDir)) {
             AndroidFiles.deleteQuietly(diffDir, false);
@@ -807,7 +903,7 @@ public class AndroidKBean extends KBean {
                 continue;
             }
             Path diffFile = diffDir.resolve(png.getFileName());
-            ImageDiffs.Diff diff = ImageDiffs.compare(reference, png, previewTolerance, diffFile);
+            ImageDiffs.Diff diff = ImageDiffs.compare(reference, png, preview.tolerance, diffFile);
             if (!diff.sameSize()) {
                 failures++;
                 System.out.println("DIFFERENT " + name + ": the size differs from the reference");
@@ -840,11 +936,11 @@ public class AndroidKBean extends KBean {
             throw new UncheckedIOException(e);
         }
         List<Previews.Preview> previews = Previews.find(getBaseDir().resolve("src/main/kotlin")).stream()
-                .filter(p -> (previewFilter == null || previewFilter.isBlank()) || p.function().contains(previewFilter.trim()))
+                .filter(p -> (preview.filter == null || preview.filter.isBlank()) || p.function().contains(preview.filter.trim()))
                 .toList();
         if (previews.isEmpty()) {
             throw new IllegalStateException("No top-level @Preview function found in src/main/kotlin"
-                    + ((previewFilter == null || previewFilter.isBlank()) ? "." : " matching '" + previewFilter.trim() + "'."));
+                    + ((preview.filter == null || preview.filter.isBlank()) ? "." : " matching '" + preview.filter.trim() + "'."));
         }
         String serial = installApk(build);
         Adb adb = adb();
@@ -857,7 +953,7 @@ public class AndroidKBean extends KBean {
                 adb.start(serial, resolvedApplicationId(), Previews.PREVIEW_ACTIVITY, "composable",
                         preview.composable());
                 try {
-                    Thread.sleep(previewDelay);
+                    Thread.sleep(this.preview.delay);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException(e);
@@ -886,12 +982,13 @@ public class AndroidKBean extends KBean {
         AndroidAppBuild build = requireApp("connectedTest");
         InstrumentedTests tests = new InstrumentedTests(projectKBean.project, new Settings());
         projectKBean.project.compilation.runIfNeeded();
-        Path testApk = tests.buildTestApk(List.of(androidTestDependencies.trim().split("[\\s,]+")));
+        Path testApk = tests.buildTestApk(List.of(androidTest.dependencies.trim().split("[\\s,]+")));
         Adb adb = adb();
         String serial = installApk(build);
         adb.install(serial, testApk);
         String output = adb.instrument(serial, tests.testApplicationId(), InstrumentedTests.RUNNER,
-                (testClass == null || testClass.isBlank()) ? null : testClass.trim(), testAnimationsDisabled);
+                (androidTest.className == null || androidTest.className.isBlank()) ? null
+                        : androidTest.className.trim(), androidTest.animationsDisabled);
         InstrumentedTests.Results results = InstrumentedTests.parse(output);
         String report = InstrumentedTests.format(results);
         Path reportFile = projectKBean.project.getOutputDir().resolve("android/test-results/connected.txt");
@@ -911,7 +1008,7 @@ public class AndroidKBean extends KBean {
 
     @JkDoc("Runs Android Lint on the sources, resources and manifest of the module (with those of the variant), " +
             "prints its text report, writes it with an HTML one in jeka-output/android/lint, and fails if Lint " +
-            "reports errors (see lintFailOnError and lintWarningsAsErrors).")
+            "reports errors (see lint.failOnError and lint.warningsAsErrors).")
     public void lint() {
         JkProject project = projectKBean.project;
         project.compilation.runIfNeeded();
@@ -925,7 +1022,7 @@ public class AndroidKBean extends KBean {
             mergedManifest = libraryBuild(project).processedManifest();
         }
         Path androidJar = androidJar();
-        Lint lint = new Lint(project, tools(), lintVersion);
+        Lint lint = new Lint(project, tools(), this.lint.version);
         List<Path> classpath = new ArrayList<>(project.compilation.resolveDependenciesAsFiles().stream()
                 .filter(path -> !path.equals(androidJar))
                 .toList());
@@ -941,18 +1038,18 @@ public class AndroidKBean extends KBean {
                 javaVersion == null ? null : javaVersion.toString(), sourceSetDirs, mergedManifest,
                 project.compilation.layout.resolveClassDir(), lintSources(project), classpath,
                 coreLibraryDesugaring);
-        List<String> disabled = (lintDisable == null || lintDisable.isBlank()) ? List.of()
-                : Arrays.stream(lintDisable.split("[,\\s]+")).filter(id -> !id.isEmpty()).toList();
-        Path config = (lintConfig == null || lintConfig.isBlank()) ? null : getBaseDir().resolve(lintConfig.trim());
+        List<String> disabled = (this.lint.disable == null || this.lint.disable.isBlank()) ? List.of()
+                : Arrays.stream(this.lint.disable.split("[,\\s]+")).filter(id -> !id.isEmpty()).toList();
+        Path config = (this.lint.config == null || this.lint.config.isBlank()) ? null : getBaseDir().resolve(this.lint.config.trim());
         Lint.Report report = lint.run(descriptor, sdk.getRootDir(),
-                lintWarningsAsErrors, disabled, config);
+                this.lint.warningsAsErrors, disabled, config);
         try {
             System.out.println(Files.readString(report.textReport()).trim());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
         System.out.println("Lint report: " + report.textReport());
-        if (report.exitCode() != 0 && lintFailOnError) {
+        if (report.exitCode() != 0 && this.lint.failOnError) {
             throw new IllegalStateException("Lint found errors: " + report.summary() + " See " + report.textReport());
         }
     }
@@ -993,33 +1090,33 @@ public class AndroidKBean extends KBean {
         UiDumps.summary(xml).forEach(System.out::println);
     }
 
-    @JkDoc("Sends input to the device, in this order: tap, swipe, text, key (see these options), as " +
-            "'jeka android: input tap=540,1200 text=hello key=ENTER'.")
+    @JkDoc("Sends input to the device, in this order: tap, swipe, text, key (options of 'input'), as " +
+            "'jeka android: input input.tap=540,1200 input.text=hello input.key=ENTER'.")
     public void input() {
-        if ((tap == null || tap.isBlank()) && (swipe == null || swipe.isBlank()) && (text == null || text.isBlank())
-                && (key == null || key.isBlank())) {
-            throw new IllegalStateException("Nothing to send: set tap, swipe, text or key, as "
-                    + "'jeka android: input tap=540,1200'.");
+        if ((input.tap == null || input.tap.isBlank()) && (input.swipe == null || input.swipe.isBlank()) && (input.text == null || input.text.isBlank())
+                && (input.key == null || input.key.isBlank())) {
+            throw new IllegalStateException("Nothing to send: set input.tap, input.swipe, input.text or input.key, as "
+                    + "'jeka android: input input.tap=540,1200'.");
         }
         Adb adb = adb();
         String serial = adb.selectDevice(device);
-        if (!(tap == null || tap.isBlank())) {
-            int[] point = ints("tap", tap, 2, 2);
+        if (!(input.tap == null || input.tap.isBlank())) {
+            int[] point = ints("tap", input.tap, 2, 2);
             adb.tap(serial, point[0], point[1]);
             System.out.println("Tapped " + point[0] + "," + point[1]);
         }
-        if (!(swipe == null || swipe.isBlank())) {
-            int[] points = ints("swipe", swipe, 4, 5);
+        if (!(input.swipe == null || input.swipe.isBlank())) {
+            int[] points = ints("swipe", input.swipe, 4, 5);
             adb.swipe(serial, points[0], points[1], points[2], points[3], points.length == 5 ? points[4] : 300);
-            System.out.println("Swiped " + swipe.trim());
+            System.out.println("Swiped " + input.swipe.trim());
         }
-        if (!(text == null || text.isBlank())) {
-            adb.text(serial, text);
-            System.out.println("Typed " + text.length() + " characters");
+        if (!(input.text == null || input.text.isBlank())) {
+            adb.text(serial, input.text);
+            System.out.println("Typed " + input.text.length() + " characters");
         }
-        if (!(key == null || key.isBlank())) {
-            adb.key(serial, key);
-            System.out.println("Pressed " + key.trim());
+        if (!(input.key == null || input.key.isBlank())) {
+            adb.key(serial, input.key);
+            System.out.println("Pressed " + input.key.trim());
         }
     }
 
@@ -1188,9 +1285,9 @@ public class AndroidKBean extends KBean {
 
         @Override
         public NativeBuild.Options nativeOptions() {
-            return new NativeBuild.Options(sdk(), ndkVersion.trim(), cmakeVersion.trim(), abiList(), resolvedMinSdk(),
+            return new NativeBuild.Options(sdk(), nativeCode.ndkVersion.trim(), nativeCode.cmakeVersion.trim(), abiList(), resolvedMinSdk(),
                     buildTypeOptions().debuggable,
-                    (cmakeArguments == null || cmakeArguments.isBlank()) ? List.of() : List.of(cmakeArguments.trim().split("\\s+")));
+                    (nativeCode.cmakeArguments == null || nativeCode.cmakeArguments.isBlank()) ? List.of() : List.of(nativeCode.cmakeArguments.trim().split("\\s+")));
         }
 
         @Override
@@ -1225,12 +1322,12 @@ public class AndroidKBean extends KBean {
 
         @Override
         public String manifestMergerVersion() {
-            return manifestMergerVersion;
+            return toolVersions.manifestMerger;
         }
 
         @Override
         public String bundletoolVersion() {
-            return bundletoolVersion;
+            return toolVersions.bundletool;
         }
 
         @Override
@@ -1240,13 +1337,13 @@ public class AndroidKBean extends KBean {
 
         @Override
         public Dexer dexer() {
-            return new Dexer(tools(), r8Version, androidJar(), resolvedMinSdk(),
+            return new Dexer(tools(), toolVersions.r8, androidJar(), resolvedMinSdk(),
                     coreLibraryDesugaring ? new Desugaring(tools(), desugarJdkLibsVersion) : null);
         }
 
         @Override
         public Signing signing() {
-            return new Signing(tools(), apksigVersion);
+            return new Signing(tools(), toolVersions.apksig);
         }
 
         @Override
@@ -1455,16 +1552,16 @@ public class AndroidKBean extends KBean {
 
     // Runs after the other generators: the processed sources may use the R classes
     private void addKspGenerator(JkProject project) {
-        if ((kspProcessors == null || kspProcessors.isBlank())) {
+        if ((ksp.processors == null || ksp.processors.isBlank())) {
             return;
         }
         project.compilation.addSourceGenerator(Ksp.GENERATOR_NAME, (Path dir) -> new Ksp(project, tools(),
-                kspVersion.trim()).run(List.of(kspProcessors.trim().split("\\s+")),
-                (kspOptions == null || kspOptions.isBlank()) ? List.of() : List.of(kspOptions.trim().split("\\s+")), dir));
+                ksp.version.trim()).run(List.of(ksp.processors.trim().split("\\s+")),
+                (ksp.options == null || ksp.options.isBlank()) ? List.of() : List.of(ksp.options.trim().split("\\s+")), dir));
     }
 
     private List<String> abiList() {
-        return java.util.Arrays.stream(abis.split(",")).map(String::trim).filter(abi -> !abi.isEmpty()).toList();
+        return java.util.Arrays.stream(nativeCode.abis.split(",")).map(String::trim).filter(abi -> !abi.isEmpty()).toList();
     }
 
     private int resolvedMinSdk() {
@@ -1566,7 +1663,7 @@ public class AndroidKBean extends KBean {
 
     private synchronized Aapt2 aapt2() {
         if (aapt2 == null) {
-            aapt2 = Aapt2.of(projectKBean.project.dependencyResolver.getRepos(), aapt2Version);
+            aapt2 = Aapt2.of(projectKBean.project.dependencyResolver.getRepos(), toolVersions.aapt2);
         }
         return aapt2;
     }
