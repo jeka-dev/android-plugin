@@ -159,6 +159,20 @@ final class Variants {
      * All the variants, as 'freeDebug', for the specified flavors and build types.
      */
     static List<String> all(Map<String, JkFlavorOptions> flavors, String dimensions, List<String> buildTypes) {
+        List<String> result = new ArrayList<>();
+        for (List<String> combination : combinations(flavors, dimensions, null)) {
+            for (String buildType : buildTypes) {
+                result.add(new Variant(combination, List.of(), buildType).name());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * The combinations of a flavor of each dimension, having all the selected flavors (comma-separated, none for all
+     * the combinations). A single empty combination without flavors.
+     */
+    static List<List<String>> combinations(Map<String, JkFlavorOptions> flavors, String dimensions, String selection) {
         List<List<String>> combinations = new ArrayList<>();
         combinations.add(List.of());
         if (!flavors.isEmpty()) {
@@ -180,13 +194,9 @@ final class Variants {
                 combinations = next;
             }
         }
-        List<String> result = new ArrayList<>();
-        for (List<String> combination : combinations) {
-            for (String buildType : buildTypes) {
-                result.add(new Variant(combination, List.of(), buildType).name());
-            }
-        }
-        return result;
+        List<String> selected = selection == null ? List.of()
+                : Arrays.stream(selection.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        return combinations.stream().filter(combination -> combination.containsAll(selected)).toList();
     }
 
     private static List<String> dimensions(String dimensions) {

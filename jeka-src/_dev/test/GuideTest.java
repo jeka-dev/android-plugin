@@ -16,7 +16,7 @@ class GuideTest {
 
         assertTrue(guide.contains("jeka.version=0.12.6\n"), guide);
         assertTrue(guide.contains("dev.jeka:android-plugin:0.12.6-1 &"), guide);
-        assertFalse(guide.contains("${"), guide);
+        assertFalse(guide.contains("Version}"), guide);
     }
 
     @Test

@@ -17,7 +17,7 @@ jeka.classpath=dev.jeka:android-plugin:${pluginVersion} & dev.jeka:kotlin-plugin
 @project=on
 @project.moduleId=com.example:hello
 @project.version=1.0.0
-@project.javaVersion=17
+@project.javaVersion=21
 
 # Kotlin, with the Compose compiler
 @kotlin=on
@@ -28,6 +28,8 @@ jeka.classpath=dev.jeka:android-plugin:${pluginVersion} & dev.jeka:kotlin-plugin
 @android.namespace=com.example.hello
 @android.compileSdk=36
 @android.minSdk=26
+# Default: the namespace
+@android.applicationId=com.example.hello
 # To increase with each version given to users
 @android.versionCode=1
 # KSP processors, separated by spaces, and their options
@@ -74,6 +76,44 @@ Tests that need Android classes on the JVM use Robolectric: add `org.robolectric
 `androidx.test.ext:junit:1.3.0` to `[test]`. The plugin gives it the manifest and the resources of the app. For Compose
 screens, add `androidx.compose.ui:ui-test-junit4:1.11.4`.
 
+## Editions (product flavors)
+
+```properties
+@android.buildConfig=true
+@android.flavors.free.applicationIdSuffix=.free
+@android.flavors.free.buildConfigFields=int MAX_ITEMS=3; boolean ADS=true
+@android.flavors.paid.applicationIdSuffix=.paid
+@android.flavors.paid.buildConfigFields=int MAX_ITEMS=100; boolean ADS=false
+```
+
+The code reads `BuildConfig.MAX_ITEMS` and `BuildConfig.FLAVOR`. What is specific to an edition goes in `src/free/kotlin`,
+`src/free/res`..., which add to `src/main`, or replace its resources.
+
+```shell
+jeka android: buildVariants                          # tests and packs all the editions, at the same time
+# -> jeka-output/variants/freeDebug/com.example.hello.apk and jeka-output/variants/paidDebug/com.example.hello.apk
+jeka project: test pack -D@android.flavor=paid       # only one, in jeka-output, as without flavors
+```
+
+## Release
+
+```properties
+@android.release.minify=true
+@android.release.shrinkResources=true
+@android.release.keystore=release.jks
+@android.release.keyAlias=mykey
+# From the environment variable KEYSTORE_PASSWORD. With the ':', the debug builds don't need it
+@android.release.storePassword=${keystore.password:}
+```
+
+```shell
+KEYSTORE_PASSWORD=... jeka project: test pack -D@android.buildType=RELEASE       # jeka-output/com.example.hello.apk
+KEYSTORE_PASSWORD=... jeka android: buildVariants -D@android.buildType=RELEASE   # .../variants/freeRelease, paidRelease
+```
+
+R8 applies the rules of the libraries, and those of `proguard-rules.pro` if this file exists. The key also signs
+`jeka android: bundle`, which creates the AAB. The version is `@project.version` and `@android.versionCode`.
+
 ## Run on an emulator
 
 ```shell
@@ -86,12 +126,11 @@ jeka android: logcat                  # last log lines of the app
 jeka android: emulatorStop
 ```
 
-To chain many actions, call adb directly, it is faster: `~/.jeka/cache/android/sdk/platform-tools/adb`.
+To chain many actions, or to install an APK of `jeka-output/variants`, call adb directly, it is faster:
+`~/.jeka/cache/android/sdk/platform-tools/adb`. The app reaches a server of this machine at `10.0.2.2`, also without internet.
 
 ## Go further
 
-- Release build: `jeka project: pack -D@android.buildType=RELEASE`, with `@android.release.minify=true` for R8.
-  `jeka android: bundle` creates the AAB.
 - `jeka android: lint` runs Android Lint.
-- `jeka android: --doc` lists all the options and commands. Flavors, native code, modules, libraries:
+- `jeka android: --doc` lists all the options and commands. Native code, modules, libraries, view binding:
   https://github.com/jeka-dev/android-plugin

@@ -101,6 +101,16 @@ final class Adb {
     }
 
     /**
+     * Runs a shell command on the device, and returns its output, empty if it fails.
+     */
+    String tryShell(String serial, String... command) {
+        List<String> args = new ArrayList<>(List.of("-s", serial, "shell"));
+        args.addAll(List.of(command));
+        JkProcResult result = process(args).exec();
+        return result.getExitCode() == 0 ? new String(result.getStdout()).trim() : "";
+    }
+
+    /**
      * Stops an emulator.
      */
     void killEmulator(String serial) {

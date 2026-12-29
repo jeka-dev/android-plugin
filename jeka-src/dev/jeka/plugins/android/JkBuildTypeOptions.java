@@ -46,7 +46,8 @@ public class JkBuildTypeOptions {
     public String keystore;
 
     @JkDoc("Password of the keystore. Read it from an environment variable, as " +
-            "'${android.store.password}' for ANDROID_STORE_PASSWORD, rather than writing it in jeka.properties.")
+            "'${android.store.password:}' for ANDROID_STORE_PASSWORD, rather than writing it in jeka.properties. " +
+            "The ':' lets the other builds run without this variable (JeKa 0.12.5 and later).")
     public String storePassword;
 
     @JkDoc("Alias of the signing key in the keystore.")

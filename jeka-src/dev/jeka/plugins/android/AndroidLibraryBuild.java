@@ -354,7 +354,7 @@ final class AndroidLibraryBuild {
     void writeTestConfig(Path testClassDir) {
         // Without tests, the R classes would make the test runner look for tests in the test classes
         if (!Files.isRegularFile(processedManifest())
-                || !project.test.compilation.layout.resolveSources().containFiles()) {
+                || !hasUnitTests(project)) {
             return;
         }
         Path testWorkDir = workDir().resolve("unit-tests");
@@ -546,6 +546,12 @@ final class AndroidLibraryBuild {
     }
 
     // ----------------------------------- Utils -------------------------------------------------
+
+    // The Kotlin sources are not always in the layout of the project
+    static boolean hasUnitTests(JkProject project) {
+        return project.test.compilation.layout.resolveSources().containFiles()
+                || hasFiles(project.getBaseDir().resolve("src/test/kotlin"));
+    }
 
     static boolean hasFiles(Path dir) {
         if (!Files.isDirectory(dir)) {

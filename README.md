@@ -134,8 +134,11 @@ that the app can replace one built by Android Studio; otherwise with a debug key
 @android.release.shrinkResources=true        # removes the unused resources
 @android.release.keystore=release.jks
 @android.release.keyAlias=release
-@android.release.storePassword=${android.store.password}   # read from the ANDROID_STORE_PASSWORD env variable
+@android.release.storePassword=${android.store.password:}  # read from the ANDROID_STORE_PASSWORD env variable
 ```
+
+The `:` lets the debug builds run without this variable. It needs JeKa 0.12.5: with an older one, write
+`${android.store.password}`, and define an empty `android.store.password=` above, which the variable overrides.
 
 ```shell
 jeka project: pack android: bundle -D@android.buildType=RELEASE
@@ -252,6 +255,10 @@ from aapt2) and the default ones (`Application`, `Instrumentation`, backup agent
 jeka android: variants                                       # lists freeDebug, freeRelease, paidDebug, paidRelease
 jeka project: pack -D@android.flavor=paid -D@android.buildType=RELEASE
 ```
+
+`jeka android: buildVariants` tests and packs all the flavors in one command, for the selected build type: each one in its JVM
+and in its directory, `jeka-output/variants/paidDebug`. They run at the same time, unless the app depends on other modules of
+the build. `@android.outputDir` gives such a directory to a single build.
 
 A variant is a flavor of each dimension and a build type. Its source sets are, from the highest priority:
 `src/<variant>` (as `src/paidRelease`), `src/<buildType>`, `src/<flavor>` (and the combination of the flavors with
@@ -416,6 +423,7 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 | `@android.flavors.<name>.*` | | Product flavors and their options (see above). |
 | `@android.flavorDimensions` | | Flavor dimensions, comma-separated. |
 | `@android.flavor` | first flavors | Selected flavors, one per dimension. |
+| `@android.outputDir` | `jeka-output` | Output directory, to keep the builds of several variants apart. |
 | `@android.buildConfig` | `false` | Generates the `BuildConfig` class. |
 | `@android.buildConfigFields` | | Custom `BuildConfig` fields, as `String API_URL="https://x"; int RETRIES=3`. |
 | `@android.resValues` | | Generated resources, as `string label=Hello; bool flag=true`. A library packs them in its AAR. |
