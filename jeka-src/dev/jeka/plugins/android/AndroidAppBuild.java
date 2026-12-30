@@ -280,6 +280,8 @@ final class AndroidAppBuild {
                 args.addAll(List.of("-A", assets.toString()));
             }
         }
+        // On the first use of an AAR only: the result is in the JeKa cache
+        Tools.inParallel(aars.stream().filter(AarArchive::hasResources).toList(), aar -> aar.compiledResources(aapt2));
         // Later resources override earlier ones: the first dependencies of the classpath, then the app, win
         List<AarArchive> reversed = new ArrayList<>(aars);
         Collections.reverse(reversed);

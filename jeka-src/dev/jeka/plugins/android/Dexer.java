@@ -14,7 +14,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 /**
@@ -78,19 +80,27 @@ final class Dexer {
         List<Path> dependencyJars = jars.stream().map(path -> path.toAbsolutePath().normalize()).distinct().toList();
         List<Path> dependencyDexes = new ArrayList<>();
         List<Path> globals = new ArrayList<>();
-        int dexed = 0;
+        Map<Path, Path> missing = new LinkedHashMap<>();  // the jar to dex, by cache directory
         for (Path jar : dependencyJars) {
             Path cached = cachedDexDir(jar, debug);
             if (!Files.isDirectory(cached)) {
-                dexDependency(jar, dependencyJars, debug, cached);
-                dexed++;
+                missing.putIfAbsent(cached, jar);
             }
+        }
+        // The largest first: one of them, started last, would run alone at the end
+        List<Path> toDex = missing.keySet().stream()
+                .sorted(Comparator.comparingLong((Path cached) -> missing.get(cached).toFile().length()).reversed())
+                .toList();
+        Tools.inParallel(toDex, cached -> dexDependency(missing.get(cached), dependencyJars, debug, cached));
+        for (Path jar : dependencyJars) {
+            Path cached = cachedDexDir(jar, debug);
             dexFiles(cached).stream().filter(path -> !dependencyDexes.contains(path)).forEach(dependencyDexes::add);
             if (Files.isRegularFile(cached.resolve(GLOBALS_FILE))) {
                 globals.add(cached.resolve(GLOBALS_FILE));
             }
         }
-        JkLog.verbose("%s dependency jars dexed, %s taken from the cache.", dexed, dependencyJars.size() - dexed);
+        JkLog.verbose("%s dependency jars dexed, %s taken from the cache.", missing.size(),
+                dependencyJars.size() - missing.size());
         Path outputDir = workDir.resolve("dex");
         recreate(outputDir);
         List<String> args = new ArrayList<>(commonArgs(debug));
