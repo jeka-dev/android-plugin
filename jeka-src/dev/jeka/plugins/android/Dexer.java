@@ -5,19 +5,28 @@ import dev.jeka.core.api.system.JkLocator;
 import dev.jeka.core.api.system.JkLog;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
 
 /**
  * Converts Java bytecode to dex with D8, run in-process in an isolated class loader.
@@ -30,6 +39,12 @@ final class Dexer {
     static final String DEFAULT_VERSION = "9.5.36";
 
     private static final int NATIVE_MULTIDEX_API = 21;
+
+    private static final int NATIVE_DEFAULT_METHODS_API = 24;
+
+    private static final int CLASSES_PER_GROUP = 50;
+
+    private static final int MAX_GROUPS = 64;
 
     private final Tools tools;
 
@@ -67,7 +82,8 @@ final class Dexer {
      * the first one becomes <i>classes.dex</i>, the next ones <i>classes2.dex</i>, <i>classes3.dex</i>...
      * <p>
      * From API 21, Android loads several dex files natively: the dependencies are merged once and cached, and a
-     * build only dexes the project classes. Below, everything is merged at each build.
+     * build only dexes the project classes. Below, everything is merged at each build. From API 24, a debug build only
+     * dexes the project classes that changed, with those of the same group.
      */
     List<Path> dex(Path classesJar, List<Path> jars, boolean debug, Path workDir) {
         return dex(classesJar, jars, debug, workDir, null);
@@ -101,6 +117,13 @@ final class Dexer {
         }
         JkLog.verbose("%s dependency jars dexed, %s taken from the cache.", missing.size(),
                 dependencyJars.size() - missing.size());
+        if (debug && dexesClassesAlone()) {
+            List<Path> result = new ArrayList<>(dexByGroup(classesJar, workDir.resolve("dex-groups")));
+            if (!dependencyDexes.isEmpty()) {
+                result.addAll(dexFiles(mergedDependencies(dependencyDexes, globals, true)));
+            }
+            return result;
+        }
         Path outputDir = workDir.resolve("dex");
         recreate(outputDir);
         List<String> args = new ArrayList<>(commonArgs(debug));
@@ -123,6 +146,105 @@ final class Dexer {
             result.addAll(dexFiles(mergedDependencies(dependencyDexes, globals, debug)));
         }
         result.addAll(desugaredLibrary(debug));
+        return result;
+    }
+
+    /**
+     * Whether the dex code of a class depends on this class and those nested in it only. Before API 24, D8 copies the
+     * default methods of the interfaces in the classes implementing them, and the desugared library does it for its own.
+     */
+    private boolean dexesClassesAlone() {
+        return minSdk >= NATIVE_DEFAULT_METHODS_API && desugaring == null;
+    }
+
+    // Dexes the classes by groups, so that a change dexes again the groups of the classes that changed only. The other
+    // dex files are those of the last build.
+    private List<Path> dexByGroup(Path classesJar, Path cacheDir) {
+        AndroidFiles.createDirectories(cacheDir);
+        List<Map<String, byte[]>> groups = groups(readClasses(classesJar));
+        Map<Path, Map<String, byte[]>> byTarget = new LinkedHashMap<>();
+        groups.forEach(group -> byTarget.put(cacheDir.resolve(groupKey(group)), group));
+        List<Path> missing = byTarget.keySet().stream().filter(target -> !Files.isDirectory(target)).toList();
+        Tools.inParallel(missing, target -> dexGroup(byTarget.get(target), target));
+        JkLog.verbose("%s groups of classes dexed, out of %s.", missing.size(), groups.size());
+        try (Stream<Path> files = Files.list(cacheDir)) {
+            files.filter(path -> !byTarget.containsKey(path)).toList()
+                    .forEach(path -> AndroidFiles.deleteQuietly(path, false));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return byTarget.keySet().stream().flatMap(target -> dexFiles(target).stream()).toList();
+    }
+
+    private void dexGroup(Map<String, byte[]> classes, Path target) {
+        try {
+            Path temp = Files.createTempDirectory(target.getParent(), "temp-");
+            Path jar = temp.resolve("classes.jar");
+            try (ZipOutputStream zip = Zips.open(jar, false)) {
+                for (Map.Entry<String, byte[]> entry : classes.entrySet()) {
+                    Zips.putBytes(zip, entry.getKey(), entry.getValue(), false);
+                }
+            }
+            List<String> args = new ArrayList<>(commonArgs(true));
+            args.addAll(List.of("--output", temp.toString(), jar.toString()));
+            run(args);
+            Files.delete(jar);
+            moveAtomically(temp, target);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Splits classes in groups. A class is always in the same one, with its nested classes, whatever the others are, as long
+     * as the size of the project stays of the same order.
+     */
+    static List<Map<String, byte[]>> groups(Map<String, byte[]> classes) {
+        int count = 1;
+        while (count < MAX_GROUPS && classes.size() > count * CLASSES_PER_GROUP) {
+            count *= 4;
+        }
+        Map<Integer, Map<String, byte[]>> result = new TreeMap<>();
+        for (Map.Entry<String, byte[]> entry : new TreeMap<>(classes).entrySet()) {
+            int group = Math.floorMod(outermostClass(entry.getKey()).hashCode(), count);
+            result.computeIfAbsent(group, key -> new LinkedHashMap<>()).put(entry.getKey(), entry.getValue());
+        }
+        return new ArrayList<>(result.values());
+    }
+
+    // 'com/example/Outer$Inner$1.class' -> 'com/example/Outer'. The name of a class may start with '$'.
+    private static String outermostClass(String path) {
+        String name = path.replaceFirst("\\.class$", "");
+        int dollar = name.indexOf('$', name.lastIndexOf('/') + 2);
+        return dollar < 0 ? name : name.substring(0, dollar);
+    }
+
+    private String groupKey(Map<String, byte[]> classes) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update((version + " " + minSdk + " " + androidJar).getBytes(StandardCharsets.UTF_8));
+            for (Map.Entry<String, byte[]> entry : classes.entrySet()) {
+                digest.update(("\n" + entry.getKey() + " " + entry.getValue().length + "\n")
+                        .getBytes(StandardCharsets.UTF_8));
+                digest.update(entry.getValue());
+            }
+            return HexFormat.of().formatHex(digest.digest(), 0, 16);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Map<String, byte[]> readClasses(Path jar) {
+        Map<String, byte[]> result = new LinkedHashMap<>();
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            for (ZipEntry entry : zip.stream().filter(e -> e.getName().endsWith(".class")).toList()) {
+                try (InputStream in = zip.getInputStream(entry)) {
+                    result.put(entry.getName(), in.readAllBytes());
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
         return result;
     }
 
