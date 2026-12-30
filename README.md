@@ -492,7 +492,8 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 5. Creates the main artifact:
    - Library: the AAR. The `R` classes are left out of `classes.jar`: the consumers generate them.
    - App: D8 dexes each dependency once (cached in `~/.jeka/cache/android/dex`), merges them once (for
-     `minSdk` 21+), and dexes the project classes at each build. With `minify`, R8 processes the classes and the
+     `minSdk` 21+), and dexes the project classes at each build: only the groups of classes that changed, in a debug
+     build with `minSdk` 24+ and without core library desugaring. With `minify`, R8 processes the classes and the
      dependencies instead, with default rules (as `proguard-android-optimize.txt`), the rules of the app, those of
      the AARs (`proguard.txt`), those embedded in the jars (`META-INF/com.android.tools/r8/`, or
      `META-INF/proguard/`) and those of aapt2 (classes referenced by the manifest and the layouts). With
