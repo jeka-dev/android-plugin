@@ -87,7 +87,11 @@ final class Dexer {
                 missing.putIfAbsent(cached, jar);
             }
         }
-        Tools.inParallel(missing.keySet(), cached -> dexDependency(missing.get(cached), dependencyJars, debug, cached));
+        // The largest first: one of them, started last, would run alone at the end
+        List<Path> toDex = missing.keySet().stream()
+                .sorted(Comparator.comparingLong((Path cached) -> missing.get(cached).toFile().length()).reversed())
+                .toList();
+        Tools.inParallel(toDex, cached -> dexDependency(missing.get(cached), dependencyJars, debug, cached));
         for (Path jar : dependencyJars) {
             Path cached = cachedDexDir(jar, debug);
             dexFiles(cached).stream().filter(path -> !dependencyDexes.contains(path)).forEach(dependencyDexes::add);
