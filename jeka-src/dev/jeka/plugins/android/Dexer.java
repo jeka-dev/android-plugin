@@ -206,7 +206,9 @@ final class Dexer {
         }
         Map<Integer, Map<String, byte[]>> result = new TreeMap<>();
         for (Map.Entry<String, byte[]> entry : new TreeMap<>(classes).entrySet()) {
-            int group = Math.floorMod(outermostClass(entry.getKey()).hashCode(), count);
+            // The hash codes of names that look alike are close: multiplying spreads them
+            int hash = outermostClass(entry.getKey()).hashCode() * 0x9E3779B9;
+            int group = (hash ^ hash >>> 16) & count - 1;
             result.computeIfAbsent(group, key -> new LinkedHashMap<>()).put(entry.getKey(), entry.getValue());
         }
         return new ArrayList<>(result.values());

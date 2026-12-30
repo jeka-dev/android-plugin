@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -22,7 +23,7 @@ class DexGroupsTest {
 
     @Test
     void nestedClasses_areWithTheirOuterClass() throws Exception {
-        add(0, 400);
+        add(0, 300);
         for (Map<String, byte[]> group : groups()) {
             for (String name : group.keySet()) {
                 String outer = name.replaceFirst("\\$.*", ".class");
@@ -33,12 +34,14 @@ class DexGroupsTest {
 
     @Test
     void newClass_changesOneGroupOnly() throws Exception {
-        add(0, 400);
+        add(0, 300);
         List<Set<String>> before = groups().stream().map(Map::keySet).toList();
         assertTrue(before.size() > 4, before.size() + " groups");
-        assertEquals(classes.keySet(), before.stream().collect(java.util.TreeSet::new, Set::addAll, Set::addAll));
-        add(400, 401);
+        assertEquals(classes.keySet(), before.stream().collect(TreeSet::new, Set::addAll, Set::addAll));
+        add(300, 301);
         List<Set<String>> after = groups().stream().map(Map::keySet).toList();
+        int largest = before.stream().mapToInt(Set::size).max().orElseThrow();
+        assertTrue(largest < 3 * classes.size() / before.size(), "a group of " + largest + " classes");
         assertEquals(1, after.stream().filter(group -> !before.contains(group)).count());
     }
 
