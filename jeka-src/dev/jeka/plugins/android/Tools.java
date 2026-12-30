@@ -13,9 +13,15 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.function.Consumer;
 
 /**
  * The Android build tools published on Google's Maven repository, resolved by JeKa and run either in a separate
@@ -129,6 +135,41 @@ final class Tools {
             return path.toUri().toURL();
         } catch (MalformedURLException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Runs an action on each item, on as many threads as processors. All of them run, then the first failure is thrown.
+     */
+    static <T> void inParallel(Collection<T> items, Consumer<T> action) {
+        if (items.size() < 2) {
+            items.forEach(action);
+            return;
+        }
+        ExecutorService executor = Executors.newFixedThreadPool(
+                Math.min(items.size(), Runtime.getRuntime().availableProcessors()));
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            items.forEach(item -> futures.add(executor.submit(() -> action.accept(item))));
+            RuntimeException failure = null;
+            for (Future<?> future : futures) {
+                try {
+                    future.get();
+                } catch (ExecutionException e) {
+                    if (failure == null) {
+                        failure = e.getCause() instanceof RuntimeException cause ? cause
+                                : new IllegalStateException(e.getCause());
+                    }
+                }
+            }
+            if (failure != null) {
+                throw failure;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        } finally {
+            executor.shutdown();
         }
     }
 
