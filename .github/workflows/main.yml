@@ -49,19 +49,20 @@ jobs:
         (cd samples/compose && $JEKA $SDK project: pack)
         (cd samples/compose && $JEKA $SDK -D@android.buildType=RELEASE -D@android.release.minify=true project: pack)
 
-    # Nothing changed: neither the test classes nor the tests. The value of a resource changed: the tests run again
+    # Nothing changed: neither the test classes nor the tests. The value of a resource changed: the tests run again.
+    # From JeKa 0.12.4, which skips the compilation when the actions before it wrote the same files
     - name: The unit tests are skipped when nothing changed
       run: |
         for sample in library app; do
           cd $GITHUB_WORKSPACE/samples/$sample
-          $JEKA -Djeka.version=. -D@android.sdkHome=$ANDROID_HOME project: test > /dev/null
-          $JEKA -Djeka.version=. -D@android.sdkHome=$ANDROID_HOME project: test | tee again.log
+          $JEKA -Djeka.version=0.12.4 -D@android.sdkHome=$ANDROID_HOME project: test > /dev/null
+          $JEKA -Djeka.version=0.12.4 -D@android.sdkHome=$ANDROID_HOME project: test | tee again.log
           test "$(grep -c "Nothing to compile" again.log)" = 2
           grep -q "Tests are up to date" again.log
           sed -i 's#</resources>#<string name="added_by_ci">a</string></resources>#' src/main/res/values/strings.xml
-          $JEKA -Djeka.version=. -D@android.sdkHome=$ANDROID_HOME project: test > /dev/null
+          $JEKA -Djeka.version=0.12.4 -D@android.sdkHome=$ANDROID_HOME project: test > /dev/null
           sed -i 's#name="added_by_ci">a<#name="added_by_ci">b<#' src/main/res/values/strings.xml
-          $JEKA -Djeka.version=. -D@android.sdkHome=$ANDROID_HOME project: test | tee changed.log
+          $JEKA -Djeka.version=0.12.4 -D@android.sdkHome=$ANDROID_HOME project: test | tee changed.log
           grep -q "TESTS PASSED" changed.log
           git checkout src/main/res/values/strings.xml && rm again.log changed.log
         done
