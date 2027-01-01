@@ -5,10 +5,14 @@ import dev.jeka.core.api.system.JkLocator;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -49,20 +53,44 @@ final class AarArchive {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        return EXTRACTED.computeIfAbsent(key, k -> doExtract(aarFile));
+        // Extracted again if it was deleted meanwhile, as by another build of the same project: without its jars, the
+        // dependency would silently be missing from the classpath
+        return EXTRACTED.compute(key, (k, known) -> known != null && Files.exists(known.dir.resolve(MARKER))
+                ? known : doExtract(aarFile));
+    }
+
+    private static String baseName(Path aarFile) {
+        String name = aarFile.getFileName().toString();
+        return name.substring(0, name.length() - ".aar".length());
+    }
+
+    // An AAR made by a build is extracted for this build only: copies of a project, built at the same time, would delete the
+    // extractions of each other
+    private static Path extractionDir(Path aarFile) {
+        String hash = JkPathFile.of(aarFile).checksum("SHA-1").substring(0, 12);
+        Path file = aarFile.toAbsolutePath().normalize();
+        if (!file.startsWith(JkLocator.getJekaRepositoryCacheDir().toAbsolutePath().normalize())) {
+            hash = sha1(hash + "|" + file).substring(0, 12);
+        }
+        return cacheDir().resolve(baseName(aarFile) + "-" + hash);
+    }
+
+    private static String sha1(String text) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static AarArchive doExtract(Path aarFile) {
-        String name = aarFile.getFileName().toString();
-        String baseName = name.substring(0, name.length() - ".aar".length());
-        String sha1 = JkPathFile.of(aarFile).checksum("SHA-1").substring(0, 12);
-        Path dir = cacheDir().resolve(baseName + "-" + sha1);
+        Path dir = extractionDir(aarFile);
         if (!Files.exists(dir.resolve(MARKER))) {
             AndroidFiles.createDirectories(cacheDir());
             try {
-                Path temp = Files.createTempDirectory(cacheDir(), baseName + "-");
+                Path temp = Files.createTempDirectory(cacheDir(), baseName(aarFile) + "-");
                 AndroidFiles.unzip(aarFile, temp);
-                Files.writeString(temp.resolve(MARKER), aarFile.toString());
+                Files.writeString(temp.resolve(MARKER), aarFile.toAbsolutePath().normalize().toString());
                 try {
                     Files.move(temp, dir, StandardCopyOption.ATOMIC_MOVE);
                 } catch (IOException e) {
@@ -82,24 +110,35 @@ final class AarArchive {
     /**
      * Deletes the extractions of former contents of the specified AAR, as the AAR of a module of the build, just
      * created: classpaths read from the resolution cache can't point to their outdated classes, as the cache
-     * resolves again when a file is missing.
+     * resolves again when a file is missing. Those of AARs with the same name, as in another copy of the project, are kept.
      */
     static void deleteOutdatedExtractions(Path aarFile) {
         Path cacheDir = cacheDir();
         if (!Files.isDirectory(cacheDir)) {
             return;
         }
-        String name = aarFile.getFileName().toString();
-        String baseName = name.substring(0, name.length() - ".aar".length());
-        String current = baseName + "-" + JkPathFile.of(aarFile).checksum("SHA-1").substring(0, 12);
+        Path current = extractionDir(aarFile);
+        String source = aarFile.toAbsolutePath().normalize().toString();
         java.util.regex.Pattern extraction = java.util.regex.Pattern.compile(
-                java.util.regex.Pattern.quote(baseName) + "-[0-9a-f]{12}");
+                java.util.regex.Pattern.quote(baseName(aarFile)) + "-[0-9a-f]{12}");
         try (Stream<Path> dirs = Files.list(cacheDir)) {
             dirs.filter(dir -> extraction.matcher(dir.getFileName().toString()).matches())
-                    .filter(dir -> !dir.getFileName().toString().equals(current))
-                    .forEach(dir -> AndroidFiles.deleteQuietly(dir, false));
+                    .filter(dir -> !dir.equals(current) && source.equals(sourceOf(dir)))
+                    .forEach(dir -> {
+                        AndroidFiles.deleteQuietly(dir.resolve(MARKER), false);  // First: a folder with it is complete
+                        AndroidFiles.deleteQuietly(dir, false);
+                    });
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        }
+    }
+
+    // The AAR extracted in the specified folder, or null if the folder was deleted meanwhile
+    private static String sourceOf(Path dir) {
+        try {
+            return Files.readString(dir.resolve(MARKER));
+        } catch (IOException e) {
+            return null;
         }
     }
 
