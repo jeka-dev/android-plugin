@@ -1,5 +1,6 @@
 package dev.jeka.plugins.android;
 
+import dev.jeka.core.api.file.JkPathFile;
 import dev.jeka.core.api.file.JkPathTree;
 import dev.jeka.core.api.project.JkProject;
 import dev.jeka.core.api.system.JkLog;
@@ -345,11 +346,14 @@ final class AndroidLibraryBuild {
 
     // ----------------------------------- Unit tests --------------------------------------------
 
+    private static final List<String> COMPILED_RESOURCES = List.of("compiled-res.zip", "compiled-generated-res.zip");
+
     /**
      * Gives the resources and assets of the library, and of its AAR dependencies, to the local unit tests, as
      * 'includeAndroidResources' in Gradle: links them as for an app, writes the R classes with the ids of this link
      * among the test classes (they come first on the test classpath), and writes the
-     * <i>com/android/tools/test_config.properties</i> file read by Robolectric.
+     * <i>com/android/tools/test_config.properties</i> file read by Robolectric. The link is skipped when its inputs are
+     * those of the last one.
      */
     void writeTestConfig(Path testClassDir) {
         // Without tests, the R classes would make the test runner look for tests in the test classes
@@ -358,8 +362,49 @@ final class AndroidLibraryBuild {
             return;
         }
         Path testWorkDir = workDir().resolve("unit-tests");
-        JkPathTree.of(testWorkDir).createIfNotExists().deleteContent();
         List<AarArchive> aars = AarDependencies.aarsOf(project.test.compilation.resolveDependenciesAsFiles());
+        Path state = testWorkDir.resolve("state.txt");
+        String inputs = testResourcesInputs(aars);
+        Path classes = testWorkDir.resolve("classes");
+        if (!inputs.equals(readQuietly(state))) {
+            JkPathTree.of(testWorkDir).createIfNotExists().deleteContent();
+            linkTestResources(aars, testWorkDir, classes);
+            writeQuietly(state, inputs);
+        }
+        JkPathTree.of(classes).copyTo(testClassDir, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+
+        Path file = testClassDir.resolve("com/android/tools/test_config.properties");
+        AndroidFiles.createDirectories(file.getParent());
+        // The comment makes JeKa run the tests again when the value of a resource changes: nothing else in the classpath does
+        writeQuietly(file, "# inputs=" + inputs + "\n"
+                + "android_resource_apk=" + escape(testWorkDir.resolve("resources.ap_")) + "\n"
+                + "android_merged_manifest=" + escape(processedManifest()) + "\n"
+                + "android_merged_assets=" + escape(testWorkDir.resolve("merged-assets")) + "\n"
+                + "android_custom_package=" + settings.namespace() + "\n");
+    }
+
+    // What the resources, the assets and the R classes of the unit tests depend on. The name of the folder of an AAR tells
+    // its content.
+    private String testResourcesInputs(List<AarArchive> aars) {
+        StringBuilder sb = new StringBuilder("format=1\n");
+        sb.append("namespace=").append(settings.namespace()).append('\n');
+        sb.append("androidJar=").append(settings.androidJar()).append('\n');
+        sb.append("aapt2=").append(settings.aapt2().getVersion()).append('\n');
+        sb.append("manifest=").append(readQuietly(processedManifest())).append('\n');
+        for (String compiled : COMPILED_RESOURCES) {
+            Path file = workDir().resolve(compiled);
+            sb.append(compiled).append('=').append(Files.isRegularFile(file)
+                    ? JkPathFile.of(file).checksum("SHA-256") : "none").append('\n');
+        }
+        for (Path dir : sourceSetDirs()) {
+            Path assets = dir.resolve("assets");
+            sb.append("assets=").append(hasFiles(assets) ? JkPathTree.of(assets).checksum("SHA-256") : "none").append('\n');
+        }
+        aars.forEach(aar -> sb.append("aar=").append(aar.getDir().getFileName()).append('\n'));
+        return sha256(sb.toString());
+    }
+
+    private void linkTestResources(List<AarArchive> aars, Path testWorkDir, Path testClassDir) {
         // Assets of the AARs, then of the library: in the resource APK, where Robolectric reads them
         Path assets = testWorkDir.resolve("merged-assets");
         List<Path> assetDirs = new ArrayList<>();
@@ -382,7 +427,7 @@ final class AndroidLibraryBuild {
             }
         }
         // The resources of the library override those of its dependencies
-        for (String compiled : List.of("compiled-res.zip", "compiled-generated-res.zip")) {
+        for (String compiled : COMPILED_RESOURCES) {
             if (Files.isRegularFile(workDir().resolve(compiled))) {
                 args.addAll(List.of("-R", workDir().resolve(compiled).toString()));
             }
@@ -404,13 +449,6 @@ final class AndroidLibraryBuild {
             writer.addSymbols(Files.isRegularFile(aar.rTxt()) ? aar.rTxt() : rTxt);
         }
         writers.forEach((packageName, writer) -> writer.writeClasses(testClassDir, packageName));
-
-        Path file = testClassDir.resolve("com/android/tools/test_config.properties");
-        AndroidFiles.createDirectories(file.getParent());
-        writeQuietly(file, "android_resource_apk=" + escape(resources) + "\n"
-                + "android_merged_manifest=" + escape(processedManifest()) + "\n"
-                + "android_merged_assets=" + escape(assets) + "\n"
-                + "android_custom_package=" + settings.namespace() + "\n");
     }
 
     // Properties file escaping of a path, as Windows backslashes
