@@ -50,19 +50,22 @@ jobs:
         (cd samples/compose && $JEKA $SDK -D@android.buildType=RELEASE -D@android.release.minify=true project: pack)
 
     # Nothing changed: neither the test classes nor the tests. The value of a resource changed: the tests run again.
-    # From JeKa 0.12.4, which skips the compilation when the actions before it wrote the same files
+    # With JeKa built from its master branch: the version of jeka.properties doesn't skip the compilation in this case
     - name: The unit tests are skipped when nothing changed
       run: |
+        git clone -q --depth 1 https://github.com/jeka-dev/jeka $RUNNER_TEMP/jeka
+        (cd $RUNNER_TEMP/jeka && bash bootstrap.sh project: pack)
+        JEKA=$RUNNER_TEMP/jeka/core/jeka-output/distrib/bin/jeka
         for sample in library app; do
           cd $GITHUB_WORKSPACE/samples/$sample
-          $JEKA -Djeka.version=0.12.4 -D@android.sdkHome=$ANDROID_HOME project: test > /dev/null
-          $JEKA -Djeka.version=0.12.4 -D@android.sdkHome=$ANDROID_HOME project: test | tee again.log
+          $JEKA -Djeka.version=. -D@android.sdkHome=$ANDROID_HOME project: test > /dev/null
+          $JEKA -Djeka.version=. -D@android.sdkHome=$ANDROID_HOME project: test | tee again.log
           test "$(grep -c "Nothing to compile" again.log)" = 2
           grep -q "Tests are up to date" again.log
           sed -i 's#</resources>#<string name="added_by_ci">a</string></resources>#' src/main/res/values/strings.xml
-          $JEKA -Djeka.version=0.12.4 -D@android.sdkHome=$ANDROID_HOME project: test > /dev/null
+          $JEKA -Djeka.version=. -D@android.sdkHome=$ANDROID_HOME project: test > /dev/null
           sed -i 's#name="added_by_ci">a<#name="added_by_ci">b<#' src/main/res/values/strings.xml
-          $JEKA -Djeka.version=0.12.4 -D@android.sdkHome=$ANDROID_HOME project: test | tee changed.log
+          $JEKA -Djeka.version=. -D@android.sdkHome=$ANDROID_HOME project: test | tee changed.log
           grep -q "TESTS PASSED" changed.log
           git checkout src/main/res/values/strings.xml && rm again.log changed.log
         done
