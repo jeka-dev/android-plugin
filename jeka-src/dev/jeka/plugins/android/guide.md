@@ -89,6 +89,13 @@ jeka project: pack android: connectedTest                                       
 jeka project: pack android: connectedTest androidTest.className=com.example.hello.ScreenTest
 ```
 
+## Dependencies
+
+Declare the root module of a library, without `-android` nor `-jvm`, as with Gradle: `com.squareup.okhttp3:okhttp:5.4.0`. JeKa reads its
+Gradle module metadata and uses its Android module, `okhttp-android`, or its JVM one if it has no Android module (Kotlin Multiplatform
+libraries). If another library brings `okhttp-jvm`, the Android one replaces it too: no duplicate, nothing to exclude. `jeka project: depTree`
+tells the module used: `okhttp-jvm:5.4.0 [Android variant: okhttp-android]`. A library with a jar and an AAR gives its AAR.
+
 ## Several modules
 
 An app can stay at the root of the project, and share the module `core` with a second app, `other`. The modules inherit the

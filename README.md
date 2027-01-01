@@ -473,7 +473,8 @@ Kotlin sources can use the `R` classes from JeKa 0.11.80.
 2. Replaces each `.aar` of the classpaths by the jars it contains, extracted in `~/.jeka/cache/android/aars`.
    Drops `kotlin-stdlib-jdk7` and `-jdk8` older than 1.8 when `kotlin-stdlib` 1.8+ is there, as it contains them
    (Gradle does it with the constraints of its module metadata). For Kotlin Multiplatform dependencies, resolves
-   their Android module, or their JVM one.
+   their Android module, or their JVM one, also in place of a JVM module brought by another library. `jeka project: depTree`
+   [tells the one used](https://jeka-dev.github.io/jeka/concepts/dependency-resolution/#kotlin-multiplatform-libraries).
 3. Adds `android.jar` to the compile classpath, not to the runtime one.
 4. Before compilation, processes the manifest and the resources, and generates the `R` classes. Skipped when the
    inputs are unchanged. The `R` classes are written as class files (`jeka-output/android/r-classes`), as the
