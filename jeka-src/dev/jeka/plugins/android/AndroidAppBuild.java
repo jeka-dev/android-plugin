@@ -439,7 +439,11 @@ final class AndroidAppBuild {
         }
         Path file = testClassDir.resolve("com/android/tools/test_config.properties");
         AndroidFiles.createDirectories(file.getParent());
-        String content = "android_resource_apk=" + escape(linkedResources()) + "\n"
+        // The comment makes JeKa run the tests again when the value of a resource changes: nothing else in the classpath does
+        String content = "# inputs=" + AndroidLibraryBuild.sha256(JkPathFile.of(linkedResources()).checksum("SHA-256")
+                        + JkPathTree.of(mergedAssets).checksum("SHA-256")
+                        + AndroidLibraryBuild.readQuietly(mergedManifest())) + "\n"
+                + "android_resource_apk=" + escape(linkedResources()) + "\n"
                 + "android_merged_manifest=" + escape(mergedManifest()) + "\n"
                 + "android_merged_assets=" + escape(mergedAssets) + "\n"
                 + "android_custom_package=" + settings.namespace() + "\n";

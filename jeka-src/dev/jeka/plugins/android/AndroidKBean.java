@@ -501,9 +501,10 @@ public class AndroidKBean extends KBean {
             AndroidAppBuild build = appBuild(project);
             project.compilation.addSourceGenerator(AndroidLibraryBuild.R_SOURCES_DIR_NAME, build::generateResources);
             useRClasses(project, build.rClassJar());
-            // Android test stubs on the classpath of the local unit tests, and the resources for Robolectric
+            // Android test stubs on the classpath of the local unit tests, and the resources for Robolectric. Written before the
+            // compilation: JeKa skips it when they are the same, while it can't know what a post-compile action does.
             project.test.compilation.dependencies.modify(deps -> deps.andFiles(androidJar()));
-            project.test.compilation.postCompileActions.append("android-test-config",
+            project.test.compilation.preCompileActions.append("android-test-config",
                     () -> build.writeTestConfig(project.test.compilation.layout.resolveClassDir()));
             addKspGenerator(project);
             mainArtifactSet = MainArtifact.setExtension(project.pack, "apk");
@@ -519,9 +520,9 @@ public class AndroidKBean extends KBean {
         publishedLibraryBuild = build;
         project.compilation.addSourceGenerator(AndroidLibraryBuild.R_SOURCES_DIR_NAME, build::generateRClasses);
         useRClasses(project, build.rClassJar());
-        // Android test stubs on the classpath of the local unit tests, and the resources for Robolectric
+        // Android test stubs on the classpath of the local unit tests, and the resources for Robolectric (see above)
         project.test.compilation.dependencies.modify(deps -> deps.andFiles(androidJar()));
-        project.test.compilation.postCompileActions.append("android-test-config",
+        project.test.compilation.preCompileActions.append("android-test-config",
                 () -> build.writeTestConfig(project.test.compilation.layout.resolveClassDir()));
         addKspGenerator(project);
         mainArtifactSet = MainArtifact.setExtension(project.pack, "aar");
