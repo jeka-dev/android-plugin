@@ -21,7 +21,7 @@ jeka.classpath=dev.jeka:android-plugin:${pluginVersion} & dev.jeka:kotlin-plugin
 
 # Kotlin, with the Compose compiler
 @kotlin=on
-@kotlin.plugin.0=org.jetbrains.kotlin:kotlin-compose-compiler-plugin
+@kotlin.plugins.0=org.jetbrains.kotlin:kotlin-compose-compiler-plugin
 
 @android=on
 @android.type=APP
@@ -116,7 +116,7 @@ _jeka.child-bases=core, other
 @android.minSdk=26
 @android.acceptLicense=true
 _@project.moduleId=com.example:hello
-_@kotlin.plugin.0=org.jetbrains.kotlin:kotlin-compose-compiler-plugin
+_@kotlin.plugins.0=org.jetbrains.kotlin:kotlin-compose-compiler-plugin
 _@android.type=APP
 _@android.namespace=com.example.hello
 
@@ -127,7 +127,7 @@ _@android.namespace=com.example.hello
 
 # other/jeka.properties
 @project.moduleId=com.example:other
-@kotlin.plugin.0=org.jetbrains.kotlin:kotlin-compose-compiler-plugin
+@kotlin.plugins.0=org.jetbrains.kotlin:kotlin-compose-compiler-plugin
 @android.type=APP
 @android.namespace=com.example.other
 ```

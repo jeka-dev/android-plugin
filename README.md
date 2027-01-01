@@ -193,7 +193,7 @@ Compose code is compiled by the Compose compiler plugin of Kotlin: add the Kotli
 ```properties
 jeka.classpath=dev.jeka:android-plugin:<version> & dev.jeka:kotlin-plugin
 @kotlin=on
-@kotlin.plugin.0=org.jetbrains.kotlin:kotlin-compose-compiler-plugin
+@kotlin.plugins.0=org.jetbrains.kotlin:kotlin-compose-compiler-plugin
 ```
 
 ```ini
