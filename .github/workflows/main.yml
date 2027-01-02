@@ -17,6 +17,16 @@ jobs:
         distribution: temurin
         java-version: 21
 
+    # Maven Central limits the downloads of the runners (HTTP 429). Only the dependencies are kept: the steps below test the
+    # downloads of the Android SDK. Not for a publication, which starts from nothing.
+    - name: Cache the dependencies
+      if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+      uses: actions/cache@v4
+      with:
+        path: ~/.jeka/cache/maven-repo
+        key: jeka-${{ hashFiles('**/jeka.properties', '**/jeka.project.deps', 'jeka-src/_dev/Custom.java', '**/Tools.java', '**/InstrumentedTests.java') }}
+        restore-keys: jeka-
+
     # The wrapper installs the JeKa version of jeka.properties: the samples run with it too (-Djeka.version=.)
     - name: Install JeKa
       run: |
