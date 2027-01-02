@@ -14,10 +14,9 @@ extension, after `jeka eclipse: sync`) or Eclipse. See [In the IDE](#in-the-ide)
 The plugin is designed for terminals, scripts and AI agents too: plain output, clear errors, non-zero exit codes,
 and outputs written to known paths. The roadmap is in [#1](https://github.com/jeka-dev/android-plugin/issues/1).
 
-> **Status: all the phases of the roadmap.** Not released yet.
-> It needs JeKa 0.12.0 or greater (tested with JeKa 0.12.0): with older versions, the AAR dependencies declared without
-> `<type>aar</type>` are not found or found in two versions, the code of Kotlin Multiplatform dependencies is
-> missing, the AAR can't be published, and the dependencies of each module are resolved again at each build.
+> **Status: experimental.** All the phases of the roadmap are there.
+> It needs JeKa 0.12.5 or greater, the version it is tested with. The version of the plugin starts with the one of JeKa: `0.12.5-0` is
+> the first for JeKa 0.12.5.
 
 ## Quick start
 
